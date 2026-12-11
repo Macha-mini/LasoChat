@@ -1,0 +1,509 @@
+import { Ionicons } from '@expo/vector-icons';
+import { ChatBskyConvoDefs } from '@atproto/api';
+import { Image } from 'expo-image';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  type TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ChatInputBar } from '@/src/components/chat/ChatInputBar';
+import {
+  type ChatContentFilter,
+  ChatRoomMenuModal,
+} from '@/src/components/chat/ChatRoomMenuModal';
+import { ChatSearchBar } from '@/src/components/chat/ChatSearchBar';
+import { DateDivider } from '@/src/components/chat/DateDivider';
+import { MessageBubble } from '@/src/components/chat/MessageBubble';
+import { MessageContextMenu } from '@/src/components/chat/MessageContextMenu';
+import { SwipeableMessage } from '@/src/components/chat/SwipeableMessage';
+import {
+  MediaViewerModal,
+  type MediaViewerPayload,
+} from '@/src/components/common/MediaViewerModal';
+import { useDmRoom } from '@/src/hooks/useDmRoom';
+import { placeBluelinesCall } from '@/src/services/bluelines/bluelinesManager';
+import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
+import { useAuthStore } from '@/src/store/authStore';
+import { useBluelinesStore } from '@/src/store/useBluelinesStore';
+import { usePreferencesStore } from '@/src/store/preferencesStore';
+import { useAppTheme } from '@/src/theme/ThemeContext';
+import type { ChatMessageItem } from '@/src/types/domain';
+import { getDateKey } from '@/src/utils/date';
+
+export default function DmRoomScreen() {
+  const { palette } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const did = useAuthStore((s) => s.did) ?? '';
+  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
+  const bluelinesConnection = useBluelinesStore((s) => s.connection);
+  const bluelinesPresence = useBluelinesStore((s) => s.presence);
+  const params = useLocalSearchParams<{
+    convoId: string;
+    title?: string;
+    memberCount?: string;
+  }>();
+  const convoId = params.convoId || '';
+  const roomId = `dm:${convoId}`;
+  const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
+  const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
+  const setInputText = useCallback(
+    (updater: string | ((prev: string) => string)) => {
+      const prev = usePreferencesStore.getState().roomDrafts[roomId] ?? '';
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      setRoomDraft(roomId, next);
+    },
+    [roomId, setRoomDraft]
+  );
+
+  const {
+    convo,
+    messages,
+    isLoading,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    refetch,
+    sendMessage,
+    isSending,
+    toggleReaction,
+    deleteMessage,
+  } = useDmRoom(convoId);
+
+  const flatListRef = useRef<FlatList<ChatMessageItem>>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<ChatMessageItem | null>(null);
+  const [menuMessage, setMenuMessage] = useState<ChatMessageItem | null>(null);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [contentFilter, setContentFilter] = useState<ChatContentFilter>('all');
+  const [roomMenuOpen, setRoomMenuOpen] = useState(false);
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
+  const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
+
+  const headerTitle = useMemo(() => {
+    if (convo?.kind && ChatBskyConvoDefs.isGroupConvo(convo.kind)) {
+      return `${convo.kind.name || params.title || 'グループ'} (${convo.kind.memberCount})`;
+    }
+    if (convo?.members) {
+      const others = convo.members.filter((m) => m.did !== did);
+      if (others.length > 1) {
+        return `${others.map((m) => m.displayName || m.handle).join(', ')} (${convo.members.length})`;
+      }
+      if (others[0]) {
+        return others[0].displayName || others[0].handle;
+      }
+    }
+    if (params.memberCount && Number(params.memberCount) > 2) {
+      return `${params.title || 'グループ'} (${params.memberCount})`;
+    }
+    return params.title || 'ダイレクトメッセージ';
+  }, [convo, did, params.title, params.memberCount]);
+
+  const visibleMessages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter((m) => {
+      const authorStr = `${m.author.displayName ?? ''} ${m.author.handle}`.toLowerCase();
+      return m.text.toLowerCase().includes(q) || authorStr.includes(q);
+    });
+  }, [messages, searchQuery]);
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = Math.abs(e.nativeEvent.contentOffset.y);
+    if (y > 260) {
+      setShowScrollToLatest(true);
+    } else if (y < 60) {
+      setShowScrollToLatest(false);
+    }
+  };
+
+  const viewabilityConfig = useMemo(
+    () => ({ itemVisiblePercentThreshold: 10 }),
+    []
+  );
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
+      if (viewableItems.length === 0) return;
+      const hasLatest = viewableItems.some((v) => v.index === 0);
+      setShowScrollToLatest(!hasLatest);
+    },
+    []
+  );
+
+  const otherDids = useMemo(
+    () => (convo?.members ?? []).filter((m) => m.did !== did).map((m) => m.did),
+    [convo, did]
+  );
+  const canCallConvo =
+    bluelinesConnection === 'connected' &&
+    otherDids.length >= 1 &&
+    otherDids.length <= 3;
+  const anyPeerCallable = otherDids.some((peerDid) => {
+    const p = bluelinesPresence.find((item) => item.did === peerDid);
+    return p?.state === 'callme' || p?.state === 'available';
+  });
+
+  const handleCallFromDm = async () => {
+    if (otherDids.length === 0) return;
+    if (otherDids.length > 3) {
+      Alert.alert('通話を開始できません', 'Bluelines 音声通話は自分を含め最大4人までです。');
+      return;
+    }
+    try {
+      await placeBluelinesCall(otherDids);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : undefined;
+      Alert.alert('発信できませんでした', getBluelinesErrorText(code));
+    }
+  };
+
+  const handleSend = async () => {
+    const trimmed = inputText.trim();
+    if (!trimmed) return;
+    try {
+      await sendMessage({
+        text: trimmed,
+        replyToMessageId: replyTarget?.id,
+      });
+      setInputText('');
+      setReplyTarget(null);
+    } catch (err) {
+      Alert.alert(
+        '送信に失敗しました',
+        err instanceof Error ? err.message : 'DMを送信できませんでした。'
+      );
+    }
+  };
+
+  const handleLongPressTag = (tag: string) => {
+    const formatted = `#${tag.replace(/^#/, '')} `;
+    setInputText((prev) =>
+      prev.includes(formatted.trim())
+        ? prev
+        : prev.length > 0 && !prev.endsWith(' ')
+          ? `${prev} ${formatted}`
+          : `${prev}${formatted}`
+    );
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 60);
+  };
+
+  return (
+    <View style={[styles.safe, { backgroundColor: palette.chatBackground }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: insets.top + 8,
+            backgroundColor: palette.chatHeaderBg,
+            borderBottomColor: 'rgba(255,255,255,0.14)',
+          },
+        ]}>
+        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
+        </Pressable>
+
+        <View style={styles.titleCol}>
+          <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
+            {headerTitle}
+          </Text>
+          <Text style={[styles.headerSub, { color: palette.chatHeaderSubText }]}>
+            チャット
+          </Text>
+        </View>
+
+        <View style={styles.headerRight}>
+          {otherDids.length >= 1 && otherDids.length <= 3 && (
+            <Pressable
+              accessibilityLabel="音声通話を発信"
+              onPress={() => void handleCallFromDm()}
+              disabled={!canCallConvo}
+              hitSlop={10}
+              style={[styles.rightBtn, !canCallConvo && { opacity: 0.45 }]}>
+              <Ionicons
+                name="call-outline"
+                size={21}
+                color={anyPeerCallable ? palette.brandGreen : palette.chatHeaderText}
+              />
+            </Pressable>
+          )}
+          <Pressable
+            onPress={() => setSearchOpen((v) => !v)}
+            hitSlop={10}
+            style={styles.rightBtn}>
+            <Ionicons name="search" size={21} color={palette.chatHeaderText} />
+          </Pressable>
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/room/dm/info/[convoId]',
+                params: { convoId },
+              })
+            }
+            hitSlop={10}
+            style={styles.rightBtn}>
+            <Ionicons name="information-circle-outline" size={22} color={palette.chatHeaderText} />
+          </Pressable>
+          <Pressable
+            onPress={() => setRoomMenuOpen(true)}
+            hitSlop={10}
+            style={styles.rightBtn}>
+            <Ionicons name="menu" size={23} color={palette.chatHeaderText} />
+          </Pressable>
+        </View>
+      </View>
+
+      {searchOpen && (
+        <ChatSearchBar
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          matchCount={visibleMessages.length}
+          onClose={() => {
+            setSearchQuery('');
+            setSearchOpen(false);
+          }}
+        />
+      )}
+
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: palette.chatBackground }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.chatArea}>
+          {chatBgImageUri && (
+            <Image
+              source={{ uri: chatBgImageUri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+            />
+          )}
+
+          {isLoading ? (
+            <View style={styles.center}>
+              <ActivityIndicator size="large" color="#FFFFFF" />
+            </View>
+          ) : (
+            <FlatList
+              ref={flatListRef}
+              data={visibleMessages}
+              inverted
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={styles.listContent}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
+              viewabilityConfig={viewabilityConfig}
+              onViewableItemsChanged={onViewableItemsChanged}
+              refreshControl={
+                <RefreshControl
+                  refreshing={isManualRefreshing}
+                  onRefresh={() => {
+                    setIsManualRefreshing(true);
+                    void refetch().finally(() => {
+                      setIsManualRefreshing(false);
+                      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+                    });
+                  }}
+                  tintColor="#FFFFFF"
+                />
+              }
+              onEndReached={() => {
+                if (hasNextPage && !isFetchingNextPage) {
+                  fetchNextPage();
+                }
+              }}
+              onEndReachedThreshold={0.35}
+              renderItem={({ item, index }) => {
+                const prevMsg = visibleMessages[index + 1];
+                const prevDate = prevMsg ? getDateKey(prevMsg.createdAt) : null;
+                const currDate = getDateKey(item.createdAt);
+                const showDateDivider = !prevMsg || prevDate !== currDate;
+
+                const showSenderMeta =
+                  showDateDivider ||
+                  !prevMsg ||
+                  prevMsg.author.did !== item.author.did ||
+                  prevMsg.isSystem;
+
+                return (
+                  <View>
+                    {showDateDivider && <DateDivider iso={item.createdAt} />}
+                    <SwipeableMessage
+                      message={item}
+                      onSwipeReply={(msg) => setReplyTarget(msg)}>
+                      <MessageBubble
+                        message={item}
+                        showSenderMeta={showSenderMeta}
+                        onLongPress={(msg) => setMenuMessage(msg)}
+                        onPressQuote={(uri) =>
+                          router.push({
+                            pathname: '/thread/[uri]',
+                            params: { uri: encodeURIComponent(uri) },
+                          })
+                        }
+                        onPressTag={(tag) =>
+                          router.push({
+                            pathname: '/room/hashtag/[tag]',
+                            params: { tag: encodeURIComponent(tag) },
+                          })
+                        }
+                        onLongPressTag={handleLongPressTag}
+                        onPressMedia={setViewerMedia}
+                        onPressAvatar={(actor) =>
+                          router.push({
+                            pathname: '/profile/[did]',
+                            params: { did: encodeURIComponent(actor) },
+                          })
+                        }
+                      />
+                    </SwipeableMessage>
+                  </View>
+                );
+              }}
+              ListFooterComponent={
+                isFetchingNextPage ? (
+                  <ActivityIndicator style={{ paddingVertical: 14 }} color="#FFFFFF" />
+                ) : undefined
+              }
+            />
+          )}
+
+          {showScrollToLatest && (
+            <Pressable
+              onPress={() =>
+                flatListRef.current?.scrollToOffset({ offset: 0, animated: true })
+              }
+              style={styles.scrollLatestBtn}>
+              <Ionicons name="arrow-down" size={20} color={palette.textPrimary} />
+            </Pressable>
+          )}
+        </View>
+
+        <ChatInputBar
+          inputRef={inputRef}
+          value={inputText}
+          onChangeText={setInputText}
+          onSend={handleSend}
+          isSending={isSending}
+          placeholder="メッセージを入力"
+          replyTarget={replyTarget}
+          onClearReply={() => setReplyTarget(null)}
+        />
+      </KeyboardAvoidingView>
+
+      <ChatRoomMenuModal
+        visible={roomMenuOpen}
+        onClose={() => setRoomMenuOpen(false)}
+        filter={contentFilter}
+        onChangeFilter={setContentFilter}
+        showContentFilters={false}
+      />
+
+      <MediaViewerModal
+        media={viewerMedia}
+        onClose={() => setViewerMedia(null)}
+      />
+
+      <MessageContextMenu
+        message={menuMessage}
+        onClose={() => setMenuMessage(null)}
+        onReply={(msg) => setReplyTarget(msg)}
+        onReactEmoji={(msg, emoji) =>
+          toggleReaction({ msg, emoji }).catch(() => undefined)
+        }
+        onDelete={(msg) => {
+          Alert.alert('メッセージを削除', '自分の画面からこのメッセージを削除しますか？', [
+            { text: 'キャンセル', style: 'cancel' },
+            {
+              text: '削除',
+              style: 'destructive',
+              onPress: () => deleteMessage(msg.id).catch(() => undefined),
+            },
+          ]);
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  backBtn: {
+    padding: 2,
+  },
+  titleCol: {
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 16.5,
+    fontWeight: '700',
+  },
+  headerSub: {
+    fontSize: 11,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rightBtn: {
+    padding: 4,
+  },
+  chatArea: {
+    flex: 1,
+    position: 'relative',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listContent: {
+    paddingVertical: 12,
+  },
+  scrollLatestBtn: {
+    position: 'absolute',
+    right: 14,
+    bottom: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+});

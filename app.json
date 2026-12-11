@@ -1,22 +1,35 @@
 {
   "expo": {
-    "name": "Skyscraper_2",
+    "name": "LasoChat",
     "slug": "Skyscraper_2",
-    "version": "1.0.0",
+    "version": "0.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "skyscraper2",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.haruki.skyscraper2",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "音声通話でマイクを使用します。",
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
     },
     "android": {
+      "package": "com.haruki.skyscraper2",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "permissions": [
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -33,7 +46,31 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
-      ]
+      ],
+      "expo-secure-store",
+      "expo-image",
+      "expo-video",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "音声通話でマイクを使用します。"
+        }
+      ],
+      "react-native-quick-crypto",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "音声通話とオーディオ再生に使用します。"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "写真や動画を保存するためにライブラリへのアクセスを許可します。",
+          "savePhotosPermission": "写真や動画を端末に保存するためにアクセスを許可します。"
+        }
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,35 +1,86 @@
 {
   "name": "skyscraper_2",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "main": "expo-router/entry",
   "dependencies": {
+    "@atproto/api": "^0.33.3",
+    "@atproto/oauth-client-expo": "^0.2.20",
+    "@bluelines-stream/sdk": "^0.0.5",
+    "@bluelines-stream/sdk-locales": "^0.0.2",
+    "@config-plugins/react-native-webrtc": "^15.0.2",
+    "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-community/netinfo": "12.0.1",
+    "@tanstack/react-query": "^5.108.7",
     "expo": "~58.1.2",
+    "expo-audio": "~58.0.12",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-file-system": "~58.0.17",
     "expo-font": "~58.0.12",
+    "expo-haptics": "~58.0.8",
+    "expo-image": "~58.0.19",
+    "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
+    "expo-media-library": "~58.0.15",
     "expo-router": "~58.0.35",
+    "expo-secure-store": "~58.0.4",
+    "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
+    "expo-video": "~58.0.14",
     "expo-web-browser": "~58.1.0",
+    "intl-messageformat": "^12.2.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-incall-manager": "^4.3.0",
+    "react-native-nitro-modules": "^0.37.2",
+    "react-native-quick-base64": "^3.0.3",
+    "react-native-quick-crypto": "^1.1.10",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
     "react-native-web": "~0.21.4",
-    "react-native-worklets": "0.13.0"
+    "react-native-webrtc": "^155.0.2",
+    "react-native-worklets": "0.13.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^14.1.1",
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.16",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web"
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "test": "jest --watchman=false",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFiles": [
+      "<rootDir>/jest.setup.js"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|@atproto/.*|@bluelines-stream/.*|@atcute/.*|intl-messageformat|@formatjs/.*|multiformats|await-lock)"
+    ],
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/$1",
+      "^multiformats/(.*)$": "<rootDir>/node_modules/multiformats/dist/src/$1.js",
+      "^await-lock$": "<rootDir>/node_modules/await-lock/build/AwaitLock.js"
+    }
   },
   "private": true
 }

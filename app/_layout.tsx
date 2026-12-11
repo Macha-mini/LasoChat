@@ -1,56 +1,180 @@
-import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  DarkTheme,
+  DefaultTheme,
+  Stack,
+  ThemeProvider,
+  useGlobalSearchParams,
+  useRouter,
+  useSegments,
+} from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
+import { ActivityIndicator, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/components/useColorScheme';
+import { GlobalCallOverlay } from '@/src/components/bluelines/GlobalCallOverlay';
+import { ensureBluelinesPolyfills } from '@/src/services/bluelines/polyfills';
+import { useAuthStore } from '@/src/store/authStore';
+import { usePreferencesStore } from '@/src/store/preferencesStore';
+import { AppThemeProvider, useAppTheme } from '@/src/theme/ThemeContext';
 
-export {
-  // Catch any errors thrown by the Layout component.
-  ErrorBoundary,
-} from 'expo-router';
+ensureBluelinesPolyfills();
 
-export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  anchor: '(tabs)',
-};
+export { ErrorBoundary } from 'expo-router';
 
-// Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 60_000,
+      gcTime: 1000 * 60 * 30,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  });
-
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
-  useEffect(() => {
-    if (error) throw error;
-  }, [error]);
+  const restore = useAuthStore((s) => s.restore);
+  const status = useAuthStore((s) => s.status);
+  const prefsHydrated = usePreferencesStore((s) => s._hasHydrated);
 
   useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
-  if (!loaded) {
-    return null;
-  }
-
-  return <RootLayoutNav />;
-}
-
-function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+    restore().finally(() => {
+      SplashScreen.hideAsync().catch(() => undefined);
+    });
+  }, [restore]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <QueryClientProvider client={queryClient}>
+        <AppThemeProvider>
+          <RootNavigator
+            ready={status !== 'idle' && status !== 'restoring' && prefsHydrated}
+          />
+        </AppThemeProvider>
+      </QueryClientProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function RootNavigator({ ready }: { ready: boolean }) {
+  const { isDark, palette } = useAppTheme();
+  const status = useAuthStore((s) => s.status);
+  const lastActiveTab = usePreferencesStore((s) => s.lastActiveTab);
+  const segments = useSegments();
+  const { addAccount } = useGlobalSearchParams<{ addAccount?: string }>();
+  const router = useRouter();
+  const initialRestoredRef = useRef(false);
+
+  useEffect(() => {
+    if (!ready) return;
+    const inLogin = segments[0] === 'login';
+
+    if (status === 'unauthenticated') {
+      initialRestoredRef.current = false;
+      if (!inLogin) {
+        router.replace('/login');
+      }
+      return;
+    }
+
+    if (status === 'authenticated') {
+      const target =
+        lastActiveTab === 'index' ? '/(tabs)' : (`/(tabs)/${lastActiveTab}` as const);
+      if (inLogin && addAccount !== '1') {
+        initialRestoredRef.current = true;
+        router.replace(target);
+      } else if (!inLogin && !initialRestoredRef.current) {
+        initialRestoredRef.current = true;
+        if (lastActiveTab !== 'index' && segments[0] === '(tabs)') {
+          router.replace(target);
+        }
+      }
+    }
+  }, [ready, status, segments, addAccount, router, lastActiveTab]);
+
+  if (!ready) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: palette.surface,
+        }}>
+        <ActivityIndicator size="large" color={palette.brandGreen} />
+      </View>
+    );
+  }
+
+  return (
+    <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          gestureEnabled: true,
+          fullScreenGestureEnabled: true,
+        }}>
+        <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="room/feed/[uri]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="room/dm/[convoId]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="room/bluelines-chat/[did]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="room/dm/info/[convoId]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="room/hashtag/[tag]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="room/search/[q]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="profile/[did]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="profile/follows"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="feeds/discover"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="thread/[uri]"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="post/interactions"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="bookmarks"
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="compose"
+          options={{ presentation: 'modal', headerShown: false }}
+        />
       </Stack>
+      <GlobalCallOverlay />
     </ThemeProvider>
   );
 }

@@ -1,0 +1,1067 @@
+import {
+  AppBskyEmbedRecord,
+  AppBskyEmbedRecordWithMedia,
+  AppBskyFeedDefs,
+} from '@atproto/api';
+import { Ionicons } from '@expo/vector-icons';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Image } from 'expo-image';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Avatar } from '@/src/components/common/Avatar';
+import {
+  MediaViewerModal,
+  type MediaViewerPayload,
+} from '@/src/components/common/MediaViewerModal';
+import { EditProfileModal } from '@/src/components/profile/EditProfileModal';
+import { TimelinePostCard } from '@/src/components/timeline/TimelinePostCard';
+import { getOrCreateDirectConvo } from '@/src/services/atproto/chat';
+import {
+  deleteBlueskyPost,
+  togglePostLike,
+  togglePostRepost,
+} from '@/src/services/atproto/feeds';
+import {
+  fetchActorFeeds,
+  fetchActorLikes,
+  fetchActorLists,
+  fetchAuthorFeed,
+  fetchProfile,
+  toggleFollowUser,
+} from '@/src/services/atproto/profile';
+import {
+  blockActor,
+  muteActor,
+  REPORT_REASON_OPTIONS,
+  reportActor,
+  unblockActor,
+  unmuteActor,
+} from '@/src/services/atproto/moderation';
+import { placeBluelinesCall } from '@/src/services/bluelines/bluelinesManager';
+import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
+import { useAuthStore } from '@/src/store/authStore';
+import { useBluelinesStore } from '@/src/store/useBluelinesStore';
+import { useAppTheme } from '@/src/theme/ThemeContext';
+import type { ChatMessageItem } from '@/src/types/domain';
+
+type ProfileTabKey =
+  | 'all'
+  | 'posts'
+  | 'replies'
+  | 'quotes'
+  | 'reposts'
+  | 'likes'
+  | 'feeds'
+  | 'lists';
+
+type ProfileListRow =
+  | { kind: 'post'; id: string; post: AppBskyFeedDefs.FeedViewPost }
+  | { kind: 'feed'; id: string; feed: AppBskyFeedDefs.GeneratorView }
+  | {
+      kind: 'list';
+      id: string;
+      list: Awaited<ReturnType<typeof fetchActorLists>>['lists'][number];
+    };
+
+export default function UserProfileScreen() {
+  const { palette } = useAppTheme();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const selfDid = useAuthStore((s) => s.did) ?? '';
+  const bluelinesConnection = useBluelinesStore((s) => s.connection);
+  const bluelinesPresence = useBluelinesStore((s) => s.presence);
+  const bluelinesCapabilities = useBluelinesStore((s) => s.capabilities);
+  const params = useLocalSearchParams<{ did: string }>();
+  const actor = decodeURIComponent(params.did || '');
+
+  const [tab, setTab] = useState<ProfileTabKey>('all');
+  const [followLoading, setFollowLoading] = useState(false);
+  const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const tabScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const profileQuery = useQuery({
+    queryKey: ['user-profile', actor],
+    queryFn: () => fetchProfile(actor),
+    enabled: Boolean(actor),
+  });
+
+  const profile = profileQuery.data;
+  const isSelf = profile?.did === selfDid || actor === selfDid;
+  const isFollowing = Boolean(profile?.viewer?.following);
+
+  const tabs = useMemo<{ key: ProfileTabKey; label: string }[]>(() => {
+    const base: { key: ProfileTabKey; label: string }[] = [
+      { key: 'all', label: 'すべて' },
+      { key: 'posts', label: '投稿' },
+      { key: 'replies', label: '返信' },
+      { key: 'quotes', label: '引用' },
+      { key: 'reposts', label: 'RP' },
+    ];
+    if (isSelf) {
+      base.push({ key: 'likes', label: 'いいね' });
+    }
+    base.push({ key: 'feeds', label: 'フィード' });
+    base.push({ key: 'lists', label: 'リスト' });
+    return base;
+  }, [isSelf]);
+
+  const activeTabIndex = Math.max(
+    0,
+    tabs.findIndex((t) => t.key === tab)
+  );
+
+  const isPostTab =
+    tab === 'all' ||
+    tab === 'posts' ||
+    tab === 'replies' ||
+    tab === 'quotes' ||
+    tab === 'reposts';
+
+  const feedFilter = tab === 'posts' ? 'posts_no_replies' : 'posts_with_replies';
+
+  const feedQuery = useInfiniteQuery({
+    queryKey: ['author-feed', actor, isPostTab ? feedFilter : tab],
+    queryFn: ({ pageParam }) => {
+      if (tab === 'likes') {
+        return fetchActorLikes({ actor, cursor: pageParam });
+      }
+      return fetchAuthorFeed({
+        actor,
+        filter: feedFilter,
+        cursor: pageParam,
+      });
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.cursor,
+    enabled: Boolean(actor) && (isPostTab || (tab === 'likes' && isSelf)),
+  });
+
+  const actorFeedsQuery = useInfiniteQuery({
+    queryKey: ['author-feeds-created', actor],
+    queryFn: ({ pageParam }) => fetchActorFeeds({ actor, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.cursor,
+    enabled: Boolean(actor) && tab === 'feeds',
+  });
+
+  const actorListsQuery = useInfiniteQuery({
+    queryKey: ['author-lists-created', actor],
+    queryFn: ({ pageParam }) => fetchActorLists({ actor, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.cursor,
+    enabled: Boolean(actor) && tab === 'lists',
+  });
+
+  const rows = useMemo<ProfileListRow[]>(() => {
+    if (tab === 'feeds') {
+      const list = actorFeedsQuery.data?.pages.flatMap((p) => p.feeds) ?? [];
+      return list.map((feed) => ({ kind: 'feed', id: feed.uri, feed }));
+    }
+    if (tab === 'lists') {
+      const list = actorListsQuery.data?.pages.flatMap((p) => p.lists) ?? [];
+      return list.map((l) => ({ kind: 'list', id: l.uri, list: l }));
+    }
+
+    const raw = feedQuery.data?.pages.flatMap((p) => p.feed) ?? [];
+    const filtered = raw.filter((item) => {
+      const isRepost = AppBskyFeedDefs.isReasonRepost(item.reason);
+      if (tab === 'posts') {
+        return !isRepost && !item.reply;
+      }
+      if (tab === 'replies') {
+        return Boolean(item.reply) && !isRepost;
+      }
+      if (tab === 'quotes') {
+        return (
+          !isRepost &&
+          (AppBskyEmbedRecord.isView(item.post.embed) ||
+            AppBskyEmbedRecordWithMedia.isView(item.post.embed))
+        );
+      }
+      if (tab === 'reposts') {
+        return isRepost;
+      }
+      return true;
+    });
+
+    return filtered.map((post, idx) => ({
+      kind: 'post',
+      id: `${post.post.uri}-${idx}`,
+      post,
+    }));
+  }, [tab, feedQuery.data, actorFeedsQuery.data, actorListsQuery.data]);
+
+  useEffect(() => {
+    tabScrollRef.current?.scrollTo({
+      x: Math.max(0, activeTabIndex * 72 - 80),
+      animated: true,
+    });
+  }, [activeTabIndex]);
+
+  const activeQuery =
+    tab === 'feeds'
+      ? actorFeedsQuery
+      : tab === 'lists'
+        ? actorListsQuery
+        : feedQuery;
+
+  const handleFollow = async () => {
+    if (!profile || isFollowing) return;
+    setFollowLoading(true);
+    try {
+      await toggleFollowUser({
+        targetDid: profile.did,
+        currentFollowUri: undefined,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
+    } catch (err) {
+      Alert.alert(
+        'エラー',
+        err instanceof Error ? err.message : 'フォローに失敗しました。'
+      );
+    } finally {
+      setFollowLoading(false);
+    }
+  };
+
+  const handleProfileMoreMenu = () => {
+    if (!profile) return;
+    const options: {
+      text: string;
+      onPress?: () => void;
+      style?: 'cancel' | 'destructive';
+    }[] = [
+      {
+        text: 'DMを送る',
+        onPress: () => void handleStartDm(),
+      },
+    ];
+
+    if (isFollowing) {
+      options.push({
+        text: 'フォローを解除する',
+        style: 'destructive',
+        onPress: () => {
+          Alert.alert(
+            'フォロー解除',
+            `${profile.displayName || '@' + profile.handle} のフォローを解除しますか？`,
+            [
+              { text: 'キャンセル', style: 'cancel' },
+              {
+                text: '解除する',
+                style: 'destructive',
+                onPress: async () => {
+                  setFollowLoading(true);
+                  try {
+                    await toggleFollowUser({
+                      targetDid: profile.did,
+                      currentFollowUri: profile.viewer?.following,
+                    });
+                    await queryClient.invalidateQueries({
+                      queryKey: ['user-profile', actor],
+                    });
+                  } finally {
+                    setFollowLoading(false);
+                  }
+                },
+              },
+            ]
+          );
+        },
+      });
+    }
+
+    const isMuted = Boolean(profile.viewer?.muted);
+    options.push({
+      text: isMuted ? 'ミュートを解除する' : 'ミュートする',
+      onPress: async () => {
+        try {
+          if (isMuted) {
+            await unmuteActor(profile.did);
+          } else {
+            await muteActor(profile.did);
+          }
+          await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
+          Alert.alert(
+            isMuted ? 'ミュート解除' : 'ミュートしました',
+            isMuted ? 'ミュートを解除しました。' : 'このユーザーの投稿を非表示にしました。'
+          );
+        } catch (e) {
+          Alert.alert('エラー', e instanceof Error ? e.message : String(e));
+        }
+      },
+    });
+
+    const blockingUri = profile.viewer?.blocking;
+    options.push({
+      text: blockingUri ? 'ブロックを解除する' : 'ブロックする',
+      style: blockingUri ? undefined : 'destructive',
+      onPress: () => {
+        Alert.alert(
+          blockingUri ? 'ブロック解除' : 'ユーザーをブロック',
+          blockingUri
+            ? `${profile.displayName || '@' + profile.handle} のブロックを解除しますか？`
+            : `${profile.displayName || '@' + profile.handle} をブロックしますか？`,
+          [
+            { text: 'キャンセル', style: 'cancel' },
+            {
+              text: blockingUri ? '解除する' : 'ブロックする',
+              style: blockingUri ? undefined : 'destructive',
+              onPress: async () => {
+                try {
+                  if (blockingUri) {
+                    await unblockActor(blockingUri);
+                  } else {
+                    await blockActor(profile.did);
+                  }
+                  await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
+                } catch (e) {
+                  Alert.alert('エラー', e instanceof Error ? e.message : String(e));
+                }
+              },
+            },
+          ]
+        );
+      },
+    });
+
+    options.push({
+      text: 'このユーザーを通報する',
+      style: 'destructive',
+      onPress: () => {
+        Alert.alert('通報理由を選択', undefined, [
+          ...REPORT_REASON_OPTIONS.map((opt) => ({
+            text: opt.label,
+            onPress: async () => {
+              try {
+                await reportActor({ did: profile.did, reasonType: opt.reasonType });
+                Alert.alert('通報しました', 'ご報告ありがとうございます。');
+              } catch (e) {
+                Alert.alert('通報に失敗しました', e instanceof Error ? e.message : String(e));
+              }
+            },
+          })),
+          { text: 'キャンセル', style: 'cancel' },
+        ]);
+      },
+    });
+
+    options.push({ text: 'キャンセル', style: 'cancel' });
+    Alert.alert(profile.displayName || `@${profile.handle}`, undefined, options);
+  };
+
+  const handleStartDm = async () => {
+    if (!profile) return;
+    try {
+      const convo = await getOrCreateDirectConvo(profile.did);
+      router.push({
+        pathname: '/room/dm/[convoId]',
+        params: {
+          convoId: convo.id,
+          title: profile.displayName || profile.handle,
+        },
+      });
+    } catch (err) {
+      Alert.alert(
+        'DMを開けませんでした',
+        err instanceof Error ? err.message : '相手のDM設定または権限を確認してください。'
+      );
+    }
+  };
+
+  const openThread = (msg: ChatMessageItem) => {
+    if (!msg.uri) return;
+    router.push({
+      pathname: '/thread/[uri]',
+      params: { uri: encodeURIComponent(msg.uri) },
+    });
+  };
+
+  const openCompose = (msg: ChatMessageItem, mode: 'reply' | 'quote') => {
+    router.push({
+      pathname: '/compose',
+      params:
+        mode === 'reply'
+          ? {
+              replyUri: msg.uri,
+              replyCid: msg.cid,
+              replyRootUri: msg.replyRootUri,
+              replyRootCid: msg.replyRootCid,
+              replyAuthor: msg.author.displayName || msg.author.handle,
+            }
+          : {
+              quoteUri: msg.uri,
+              quoteCid: msg.cid,
+              quoteAuthor: msg.author.displayName || msg.author.handle,
+              quoteText: msg.text,
+            },
+    });
+  };
+
+  return (
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: palette.headerBg }]}
+      edges={['top', 'bottom']}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: palette.headerBg,
+            borderBottomColor: palette.separator,
+          },
+        ]}>
+        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={26} color={palette.textPrimary} />
+        </Pressable>
+        <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.textPrimary }]}>
+          {profile?.displayName || profile?.handle || 'プロフィール'}
+        </Text>
+      </View>
+
+      {profileQuery.isLoading ? (
+        <View style={[styles.center, { backgroundColor: palette.surface }]}>
+          <ActivityIndicator size="large" color={palette.brandGreen} />
+        </View>
+      ) : (
+        <FlatList
+          style={{ flex: 1, backgroundColor: palette.surface }}
+          data={rows}
+              keyExtractor={(item) => item.id}
+              refreshControl={
+                <RefreshControl
+                  refreshing={activeQuery.isRefetching}
+                  onRefresh={() => {
+                    void profileQuery.refetch();
+                    void activeQuery.refetch();
+                  }}
+                  tintColor={palette.brandGreen}
+                />
+              }
+              onEndReached={() => {
+                if (activeQuery.hasNextPage && !activeQuery.isFetchingNextPage) {
+                  activeQuery.fetchNextPage();
+                }
+              }}
+              onEndReachedThreshold={0.4}
+              ListHeaderComponent={
+                profile ? (
+                  <View>
+                    {profile.banner ? (
+                      <Pressable
+                        onPress={() =>
+                          setViewerMedia({
+                            type: 'images',
+                            images: [
+                              {
+                                fullsize: profile.banner!,
+                                thumb: profile.banner!,
+                              },
+                            ],
+                            initialIndex: 0,
+                          })
+                        }>
+                        <Image
+                          source={{ uri: profile.banner }}
+                          style={styles.banner}
+                          contentFit="cover"
+                        />
+                      </Pressable>
+                    ) : (
+                      <View
+                        style={[
+                          styles.banner,
+                          { backgroundColor: palette.chatBackground },
+                        ]}
+                      />
+                    )}
+
+                    <View style={styles.profileBody}>
+                      <View style={styles.avatarAndActions}>
+                        <Pressable
+                          disabled={!profile.avatar}
+                          onPress={() => {
+                            if (!profile.avatar) return;
+                            setViewerMedia({
+                              type: 'images',
+                              images: [
+                                {
+                                  fullsize: profile.avatar,
+                                  thumb: profile.avatar,
+                                },
+                              ],
+                              initialIndex: 0,
+                            });
+                          }}
+                          style={[
+                            styles.avatarRing,
+                            { borderColor: palette.surface },
+                          ]}>
+                          <Avatar uri={profile.avatar} size={68} />
+                        </Pressable>
+
+                        {isSelf ? (
+                          <View style={styles.actionBtns}>
+                            <Pressable
+                              onPress={() => setEditOpen(true)}
+                              style={[
+                                styles.followBtn,
+                                { backgroundColor: palette.surfaceSecondary },
+                              ]}>
+                              <Text
+                                style={[
+                                  styles.followText,
+                                  { color: palette.textPrimary },
+                                ]}>
+                                プロフィールを編集
+                              </Text>
+                            </Pressable>
+                          </View>
+                        ) : (
+                          <View style={styles.actionBtns}>
+                            <Pressable
+                              accessibilityLabel="音声通話"
+                              disabled={bluelinesConnection !== 'connected'}
+                              onPress={async () => {
+                                if (!profile) return;
+                                try {
+                                  await placeBluelinesCall([profile.did]);
+                                } catch (err) {
+                                  const code =
+                                    err && typeof err === 'object' && 'code' in err
+                                      ? String((err as { code: unknown }).code)
+                                      : undefined;
+                                  Alert.alert('発信できませんでした', getBluelinesErrorText(code));
+                                }
+                              }}
+                              style={[
+                                styles.dmBtn,
+                                { borderColor: palette.separator },
+                                bluelinesConnection !== 'connected' && { opacity: 0.45 },
+                              ]}>
+                              <Ionicons
+                                name="call-outline"
+                                size={18}
+                                color={
+                                  bluelinesPresence.find((p) => p.did === profile.did)?.state ===
+                                  'callme'
+                                    ? palette.brandGreen
+                                    : palette.textPrimary
+                                }
+                              />
+                            </Pressable>
+
+                            {bluelinesCapabilities.chat && (
+                              <Pressable
+                                accessibilityLabel="Spaces チャット"
+                                onPress={() =>
+                                  router.push({
+                                    pathname: '/room/bluelines-chat/[did]',
+                                    params: {
+                                      did: encodeURIComponent(profile.did),
+                                      title: profile.displayName || profile.handle,
+                                    },
+                                  })
+                                }
+                                style={[
+                                  styles.dmBtn,
+                                  { borderColor: palette.separator },
+                                ]}>
+                                <Ionicons
+                                  name="lock-closed-outline"
+                                  size={17}
+                                  color={palette.textPrimary}
+                                />
+                              </Pressable>
+                            )}
+
+                            <Pressable
+                              onPress={() => void handleStartDm()}
+                              style={[
+                                styles.dmBtn,
+                                { borderColor: palette.separator },
+                              ]}>
+                              <Ionicons
+                                name="chatbubble-ellipses-outline"
+                                size={18}
+                                color={palette.textPrimary}
+                              />
+                            </Pressable>
+
+                            {isFollowing ? (
+                              <>
+                                <View
+                                  style={[
+                                    styles.followBtn,
+                                    { backgroundColor: palette.surfaceSecondary },
+                                  ]}>
+                                  <Text
+                                    style={[
+                                      styles.followText,
+                                      { color: palette.textPrimary },
+                                    ]}>
+                                    フォロー中
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  onPress={handleProfileMoreMenu}
+                                  style={[
+                                    styles.dmBtn,
+                                    { borderColor: palette.separator },
+                                  ]}>
+                                  <Ionicons
+                                    name="ellipsis-horizontal"
+                                    size={18}
+                                    color={palette.textPrimary}
+                                  />
+                                </Pressable>
+                              </>
+                            ) : (
+                              <Pressable
+                                onPress={() => void handleFollow()}
+                                disabled={followLoading}
+                                style={[
+                                  styles.followBtn,
+                                  { backgroundColor: palette.accent },
+                                ]}>
+                                <Text style={[styles.followText, { color: '#FFFFFF' }]}>
+                                  {followLoading ? '...' : '＋ フォローする'}
+                                </Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        )}
+                      </View>
+
+                      <Text style={[styles.displayName, { color: palette.textPrimary }]}>
+                        {profile.displayName || profile.handle}
+                      </Text>
+                      <Text style={[styles.handle, { color: palette.textSecondary }]}>
+                        @{profile.handle}
+                        {profile.pronouns ? ` · ${profile.pronouns}` : ''}
+                      </Text>
+
+                      {Boolean(profile.description) && (
+                        <Text style={[styles.bio, { color: palette.textPrimary }]}>
+                          {profile.description}
+                        </Text>
+                      )}
+
+                      <View style={styles.statsRow}>
+                        <Pressable
+                          onPress={() =>
+                            router.push({
+                              pathname: '/profile/follows',
+                              params: {
+                                did: encodeURIComponent(profile.did),
+                                mode: 'following',
+                              },
+                            })
+                          }
+                          hitSlop={6}>
+                          <Text style={[styles.statText, { color: palette.textSecondary }]}>
+                            <Text style={{ fontWeight: '700', color: palette.textPrimary }}>
+                              {profile.followsCount ?? 0}
+                            </Text>{' '}
+                            フォロー
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            router.push({
+                              pathname: '/profile/follows',
+                              params: {
+                                did: encodeURIComponent(profile.did),
+                                mode: 'followers',
+                              },
+                            })
+                          }
+                          hitSlop={6}>
+                          <Text style={[styles.statText, { color: palette.textSecondary }]}>
+                            <Text style={{ fontWeight: '700', color: palette.textPrimary }}>
+                              {profile.followersCount ?? 0}
+                            </Text>{' '}
+                            フォロワー
+                          </Text>
+                        </Pressable>
+                        <Text style={[styles.statText, { color: palette.textSecondary }]}>
+                          <Text style={{ fontWeight: '700', color: palette.textPrimary }}>
+                            {profile.postsCount ?? 0}
+                          </Text>{' '}
+                          投稿
+                        </Text>
+                      </View>
+                    </View>
+
+                    <ScrollView
+                      ref={tabScrollRef}
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={[
+                        styles.tabBar,
+                        {
+                          borderBottomColor: palette.separator,
+                          borderTopColor: palette.separator,
+                        },
+                      ]}
+                      contentContainerStyle={styles.tabRowContent}>
+                      {tabs.map((t) => {
+                        const isActive = tab === t.key;
+                        return (
+                          <Pressable
+                            key={t.key}
+                            onPress={() => setTab(t.key)}
+                            style={[
+                              styles.tabItem,
+                              isActive && {
+                                borderBottomWidth: 2.5,
+                                borderBottomColor: palette.brandGreen,
+                              },
+                            ]}>
+                            <Text
+                              style={{
+                                color: isActive
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                                fontWeight: isActive ? '700' : '500',
+                                fontSize: 13.5,
+                              }}>
+                              {t.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                ) : undefined
+              }
+              renderItem={({ item }) => {
+                if (item.kind === 'feed') {
+                  return (
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: '/room/feed/[uri]',
+                          params: {
+                            uri: encodeURIComponent(item.feed.uri),
+                            title: item.feed.displayName,
+                          },
+                        })
+                      }
+                      style={[
+                        styles.collectionRow,
+                        { borderBottomColor: palette.separator },
+                      ]}>
+                      <Avatar uri={item.feed.avatar} size={44} kind="feed" />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.collectionTitle, { color: palette.textPrimary }]}>
+                          {item.feed.displayName}
+                        </Text>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.collectionSub, { color: palette.textSecondary }]}>
+                          {item.feed.description || `@${item.feed.creator.handle} のフィード`}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+                    </Pressable>
+                  );
+                }
+
+                if (item.kind === 'list') {
+                  return (
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: '/room/feed/[uri]',
+                          params: {
+                            uri: encodeURIComponent(item.list.uri),
+                            title: item.list.name,
+                          },
+                        })
+                      }
+                      style={[
+                        styles.collectionRow,
+                        { borderBottomColor: palette.separator },
+                      ]}>
+                      <Avatar uri={item.list.avatar} size={44} kind="feed" />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.collectionTitle, { color: palette.textPrimary }]}>
+                          {item.list.name}
+                        </Text>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.collectionSub, { color: palette.textSecondary }]}>
+                          {item.list.description || 'リスト'}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+                    </Pressable>
+                  );
+                }
+
+                return (
+                  <TimelinePostCard
+                    item={item.post}
+                    selfDid={selfDid}
+                    showParentPost={tab === 'replies'}
+                    onPressPost={openThread}
+                    onPressMedia={setViewerMedia}
+                    onPressQuoteUri={(uri) =>
+                      router.push({
+                        pathname: '/thread/[uri]',
+                        params: { uri: encodeURIComponent(uri) },
+                      })
+                    }
+                    onPressAvatar={(target) => {
+                      if (target !== actor) {
+                        router.push({
+                          pathname: '/profile/[did]',
+                          params: { did: encodeURIComponent(target) },
+                        });
+                      }
+                    }}
+                    onPressTag={(tag) =>
+                      router.push({
+                        pathname: '/room/hashtag/[tag]',
+                        params: { tag: encodeURIComponent(tag) },
+                      })
+                    }
+                    onPressReply={(msg) => openCompose(msg, 'reply')}
+                    onPressQuote={(msg) => openCompose(msg, 'quote')}
+                    onPressInteractions={(targetUri, mode, createdAt) =>
+                      router.push({
+                        pathname: '/post/interactions',
+                        params: {
+                          uri: encodeURIComponent(targetUri),
+                          mode,
+                          ...(createdAt
+                            ? { createdAt: encodeURIComponent(createdAt) }
+                            : {}),
+                        },
+                      })
+                    }
+                    onDeletePost={(msg) => {
+                      if (!msg.uri) return;
+                      Alert.alert('投稿を削除', 'この投稿を削除しますか？', [
+                        { text: 'キャンセル', style: 'cancel' },
+                        {
+                          text: '削除',
+                          style: 'destructive',
+                          onPress: async () => {
+                            await deleteBlueskyPost(msg.uri!).catch(() => undefined);
+                            queryClient.invalidateQueries({
+                              queryKey: ['author-feed', actor, isPostTab ? feedFilter : tab],
+                            });
+                          },
+                        },
+                      ]);
+                    }}
+                    onPressLike={async (msg) => {
+                      if (!msg.uri || !msg.cid) return;
+                      await togglePostLike({
+                        uri: msg.uri,
+                        cid: msg.cid,
+                        currentLikeUri: msg.viewerLikeUri,
+                      });
+                      queryClient.invalidateQueries({
+                        queryKey: ['author-feed', actor, isPostTab ? feedFilter : tab],
+                      });
+                    }}
+                    onPressRepost={async (msg) => {
+                      if (!msg.uri || !msg.cid) return;
+                      await togglePostRepost({
+                        uri: msg.uri,
+                        cid: msg.cid,
+                        currentRepostUri: msg.viewerRepostUri,
+                      });
+                      queryClient.invalidateQueries({
+                        queryKey: ['author-feed', actor, isPostTab ? feedFilter : tab],
+                      });
+                    }}
+                  />
+                );
+              }}
+              ListEmptyComponent={
+                activeQuery.isLoading ? (
+                  <ActivityIndicator style={{ paddingVertical: 32 }} color={palette.brandGreen} />
+                ) : (
+                  <View style={styles.emptyBox}>
+                    <Text style={{ color: palette.textMuted, fontSize: 13.5 }}>
+                      表示できる項目がありません
+                    </Text>
+                  </View>
+                )
+              }
+              ListFooterComponent={
+                activeQuery.isFetchingNextPage ? (
+                  <ActivityIndicator style={{ paddingVertical: 16 }} color={palette.brandGreen} />
+                ) : undefined
+              }
+            />
+      )}
+
+      <MediaViewerModal
+        media={viewerMedia}
+        onClose={() => setViewerMedia(null)}
+      />
+
+      {profile && isSelf && (
+        <EditProfileModal
+          key={`${profile.did}-${profile.displayName ?? ''}-${profile.description ?? ''}-${profile.pronouns ?? ''}-${profile.avatar ?? ''}-${profile.banner ?? ''}`}
+          visible={editOpen}
+          onClose={() => setEditOpen(false)}
+          onSaved={async () => {
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ['user-profile', actor] }),
+              queryClient.invalidateQueries({ queryKey: ['my-profile', selfDid] }),
+            ]);
+          }}
+          initial={{
+            displayName: profile.displayName,
+            description: profile.description,
+            pronouns: profile.pronouns,
+            avatar: profile.avatar,
+            banner: profile.banner,
+          }}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  backBtn: { padding: 2 },
+  headerTitle: {
+    flex: 1,
+    fontSize: 16.5,
+    fontWeight: '700',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  banner: {
+    width: '100%',
+    height: 118,
+  },
+  profileBody: {
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+  },
+  avatarAndActions: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: -30,
+    marginBottom: 8,
+  },
+  avatarRing: {
+    borderWidth: 3,
+    borderRadius: 38,
+    overflow: 'hidden',
+  },
+  actionBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 2,
+  },
+  dmBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  followBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 18,
+  },
+  followText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  displayName: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  handle: {
+    fontSize: 13.5,
+    marginTop: 2,
+  },
+  bio: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 10,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 14,
+    marginTop: 10,
+  },
+  statText: {
+    fontSize: 13,
+  },
+  tabBar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tabRowContent: {
+    paddingHorizontal: 12,
+    gap: 14,
+  },
+  tabItem: {
+    paddingHorizontal: 6,
+    paddingVertical: 11,
+  },
+  collectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
+  },
+  collectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  collectionSub: {
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  emptyBox: {
+    paddingVertical: 40,
+    alignItems: 'center',
+  },
+});

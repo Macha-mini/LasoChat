@@ -1,66 +1,150 @@
-import { SymbolView } from 'expo-symbols';
-import { Link, Tabs } from 'expo-router';
-import { Platform, Pressable } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Tabs } from 'expo-router';
+import React from 'react';
+import { StyleSheet } from 'react-native';
 
-import Colors from '@/constants/Colors';
-import { useColorScheme } from '@/components/useColorScheme';
-import { useClientOnlyValue } from '@/components/useClientOnlyValue';
+import { useTalkRooms } from '@/src/hooks/useTalkRooms';
+import { getBluelinesClient } from '@/src/services/bluelines/bluelinesManager';
+import { useBluelinesStore } from '@/src/store/useBluelinesStore';
+import { type AppTabKey, usePreferencesStore } from '@/src/store/preferencesStore';
+import { useAppTheme } from '@/src/theme/ThemeContext';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  const { palette } = useAppTheme();
+  const { totalUnreadDmCount } = useTalkRooms('all', '');
+  const setLastActiveTab = usePreferencesStore((s) => s.setLastActiveTab);
+  const presence = useBluelinesStore((s) => s.presence);
+  const unreadChatPeers = useBluelinesStore((s) => s.unreadChatPeers);
+  useBluelinesStore((s) => s.callRevision);
+
+  const activeCall = getBluelinesClient()?.activeCall;
+  const callMeCount = presence.filter((p) => p.state === 'callme').length;
+  const totalUnreadSpaces = Object.values(unreadChatPeers).reduce(
+    (sum, n) => sum + n,
+    0
+  );
+  const totalTalkUnread = totalUnreadDmCount + totalUnreadSpaces;
 
   return (
     <Tabs
+      screenListeners={{
+        focus: (e) => {
+          const routeName = e.target?.split('-')[0] as AppTabKey | undefined;
+          if (
+            routeName === 'index' ||
+            routeName === 'talks' ||
+            routeName === 'calls' ||
+            routeName === 'notifications' ||
+            routeName === 'more'
+          ) {
+            setLastActiveTab(routeName);
+          }
+        },
+      }}
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme].tint,
-        // Disable the static render of the header on web
-        // to prevent a hydration error in React Navigation v6.
-        headerShown: useClientOnlyValue(false, true),
+        headerShown: false,
+        tabBarActiveTintColor: palette.textPrimary,
+        tabBarInactiveTintColor: palette.textMuted,
+        tabBarStyle: {
+          backgroundColor: palette.tabBarBg,
+          borderTopColor: palette.separator,
+          borderTopWidth: StyleSheet.hairlineWidth,
+        },
+        tabBarLabelStyle: {
+          fontSize: 10.5,
+          fontWeight: '600',
+        },
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Tab One',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'chevron.left.forwardslash.chevron.right',
-                android: 'code',
-                web: 'code',
-              }}
-              tintColor={color}
-              size={28}
+          title: 'ホーム',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'home' : 'home-outline'}
+              size={23}
+              color={typeof color === 'string' ? color : undefined}
             />
-          ),
-          headerRight: () => (
-            <Link href="/modal" asChild>
-              <Pressable style={{ marginRight: 15 }}>
-                {({ pressed }) => (
-                  <SymbolView
-                    name={{ ios: 'info.circle', android: 'info', web: 'info' }}
-                    size={25}
-                    tintColor={Colors[colorScheme].text}
-                    style={{ opacity: pressed ? 0.5 : 1 }}
-                  />
-                )}
-              </Pressable>
-            </Link>
           ),
         }}
       />
       <Tabs.Screen
-        name="two"
+        name="talks"
         options={{
-          title: 'Tab Two',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'chevron.left.forwardslash.chevron.right',
-                android: 'code',
-                web: 'code',
-              }}
-              tintColor={color}
-              size={28}
+          title: 'トーク',
+          tabBarBadge:
+            totalTalkUnread > 0
+              ? totalTalkUnread > 99
+                ? '99+'
+                : totalTalkUnread
+              : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: palette.brandGreen,
+            color: '#FFFFFF',
+            fontSize: 10,
+          },
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'}
+              size={22}
+              color={typeof color === 'string' ? color : undefined}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="calls"
+        options={{
+          title: '通話',
+          tabBarBadge: activeCall
+            ? '●'
+            : callMeCount > 0
+              ? callMeCount > 99
+                ? '99+'
+                : callMeCount
+              : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: activeCall ? palette.brandGreen : '#1D4ED8',
+            color: '#FFFFFF',
+            fontSize: 10,
+          },
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'call' : 'call-outline'}
+              size={22}
+              color={typeof color === 'string' ? color : undefined}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="timeline"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="notifications"
+        options={{
+          title: '通知',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'notifications' : 'notifications-outline'}
+              size={23}
+              color={typeof color === 'string' ? color : undefined}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="more"
+        options={{
+          title: 'その他',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'ellipsis-horizontal-circle' : 'ellipsis-horizontal-circle-outline'}
+              size={23}
+              color={typeof color === 'string' ? color : undefined}
             />
           ),
         }}

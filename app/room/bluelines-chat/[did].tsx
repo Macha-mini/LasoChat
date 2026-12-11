@@ -1,0 +1,362 @@
+import { Ionicons } from '@expo/vector-icons';
+import { countGraphemes, LIMITS } from '@bluelines-stream/sdk';
+import { Image } from 'expo-image';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  type TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ChatInputBar } from '@/src/components/chat/ChatInputBar';
+import { DateDivider } from '@/src/components/chat/DateDivider';
+import { MessageBubble } from '@/src/components/chat/MessageBubble';
+import {
+  MediaViewerModal,
+  type MediaViewerPayload,
+} from '@/src/components/common/MediaViewerModal';
+import { useBluelinesChat } from '@/src/hooks/useBluelinesChat';
+import { placeBluelinesCall } from '@/src/services/bluelines/bluelinesManager';
+import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
+import { useBluelinesStore } from '@/src/store/useBluelinesStore';
+import { usePreferencesStore } from '@/src/store/preferencesStore';
+import { useAppTheme } from '@/src/theme/ThemeContext';
+import type { ChatMessageItem } from '@/src/types/domain';
+import { getDateKey } from '@/src/utils/date';
+
+export default function BluelinesChatRoomScreen() {
+  const { palette } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ did: string; title?: string }>();
+  const peerDid = decodeURIComponent(params.did || '');
+  const roomId = `spaces:${peerDid}`;
+
+  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
+  const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
+  const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
+  const profiles = useBluelinesStore((s) => s.profiles);
+  const presence = useBluelinesStore((s) => s.presence);
+  const connection = useBluelinesStore((s) => s.connection);
+
+  const {
+    messages,
+    isLoading,
+    isSending,
+    error,
+    isPeerTyping,
+    chatAvailable,
+    reload,
+    sendMessage,
+    notifyTyping,
+    clearOwnMessages,
+  } = useBluelinesChat(peerDid);
+
+  const flatListRef = useRef<FlatList<ChatMessageItem>>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const peerProfile = profiles[peerDid];
+  const headerTitle =
+    peerProfile?.displayName || peerProfile?.handle || params.title || peerDid;
+  const peerPresence = presence.find((p) => p.did === peerDid);
+  const isOnline =
+    peerPresence?.state === 'callme' || peerPresence?.state === 'available';
+
+  const handleChangeText = (text: string) => {
+    setRoomDraft(roomId, text);
+    if (text.length > 0) {
+      notifyTyping();
+    }
+  };
+
+  const handleSend = async () => {
+    const trimmed = inputText.trim();
+    if (!trimmed) return;
+    if (countGraphemes(trimmed) > LIMITS.chatMaxGraphemes) {
+      Alert.alert('文字数制限', getBluelinesErrorText('message_too_long'));
+      return;
+    }
+    try {
+      await sendMessage(trimmed);
+      setRoomDraft(roomId, '');
+    } catch (err) {
+      Alert.alert(
+        '送信に失敗しました',
+        err instanceof Error ? err.message : 'メッセージを送信できませんでした。'
+      );
+    }
+  };
+
+  const handleStartCall = async () => {
+    try {
+      await placeBluelinesCall([peerDid]);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : undefined;
+      Alert.alert('発信できませんでした', getBluelinesErrorText(code));
+    }
+  };
+
+  const handleMenu = () => {
+    Alert.alert(headerTitle, 'Spaces チャット', [
+      {
+        text: 'プロフィールを見る',
+        onPress: () =>
+          router.push({
+            pathname: '/profile/[did]',
+            params: { did: encodeURIComponent(peerDid) },
+          }),
+      },
+      {
+        text: '自分が送ったメッセージをすべて削除',
+        style: 'destructive',
+        onPress: () => {
+          Alert.alert(
+            '送信履歴を削除',
+            'この相手に自分が送信した Spaces メッセージをすべて削除しますか？（相手のメッセージは残ります）',
+            [
+              { text: 'キャンセル', style: 'cancel' },
+              {
+                text: '削除',
+                style: 'destructive',
+                onPress: () => void clearOwnMessages().catch(() => undefined),
+              },
+            ]
+          );
+        },
+      },
+      { text: 'キャンセル', style: 'cancel' },
+    ]);
+  };
+
+  return (
+    <View style={[styles.safe, { backgroundColor: palette.chatBackground }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: insets.top + 8,
+            backgroundColor: palette.chatHeaderBg,
+            borderBottomColor: 'rgba(255,255,255,0.14)',
+          },
+        ]}>
+        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
+        </Pressable>
+
+        <View style={styles.titleCol}>
+          <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
+            {headerTitle}
+          </Text>
+          <Text
+            style={[
+              styles.headerSub,
+              { color: isPeerTyping ? palette.brandGreen : palette.chatHeaderSubText },
+            ]}>
+            {isPeerTyping ? '入力中…' : 'Bluelines Spaces チャット'}
+          </Text>
+        </View>
+
+        <View style={styles.headerRight}>
+          <Pressable
+            accessibilityLabel="音声通話を発信"
+            onPress={() => void handleStartCall()}
+            disabled={connection !== 'connected'}
+            hitSlop={10}
+            style={[
+              styles.rightBtn,
+              connection !== 'connected' && { opacity: 0.45 },
+            ]}>
+            <Ionicons
+              name="call-outline"
+              size={22}
+              color={isOnline ? palette.brandGreen : palette.chatHeaderText}
+            />
+          </Pressable>
+          <Pressable onPress={handleMenu} hitSlop={10} style={styles.rightBtn}>
+            <Ionicons name="ellipsis-horizontal" size={22} color={palette.chatHeaderText} />
+          </Pressable>
+        </View>
+      </View>
+
+      {(!chatAvailable || error) && (
+        <View style={[styles.noticeBanner, { backgroundColor: palette.surfaceSecondary }]}>
+          <Ionicons name="information-circle-outline" size={16} color={palette.textSecondary} />
+          <Text style={[styles.noticeText, { color: palette.textSecondary }]}>
+            {error || 'Spaces チャットを使うには、Spaces 対応 PDS での OAuth ログインが必要です。'}
+          </Text>
+        </View>
+      )}
+
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: palette.chatBackground }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.chatArea}>
+          {chatBgImageUri && (
+            <Image
+              source={{ uri: chatBgImageUri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+            />
+          )}
+
+          {isLoading ? (
+            <View style={styles.center}>
+              <ActivityIndicator size="large" color="#FFFFFF" />
+            </View>
+          ) : (
+            <FlatList
+              ref={flatListRef}
+              data={messages}
+              inverted
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={styles.listContent}
+              refreshControl={
+                <RefreshControl
+                  refreshing={isRefreshing}
+                  onRefresh={() => {
+                    setIsRefreshing(true);
+                    void reload().finally(() => setIsRefreshing(false));
+                  }}
+                  tintColor="#FFFFFF"
+                />
+              }
+              renderItem={({ item, index }) => {
+                const prevMsg = messages[index + 1];
+                const prevDate = prevMsg ? getDateKey(prevMsg.createdAt) : null;
+                const currDate = getDateKey(item.createdAt);
+                const showDateDivider = !prevMsg || prevDate !== currDate;
+
+                const showSenderMeta =
+                  showDateDivider ||
+                  !prevMsg ||
+                  prevMsg.author.did !== item.author.did;
+
+                return (
+                  <View>
+                    {showDateDivider && <DateDivider iso={item.createdAt} />}
+                    <MessageBubble
+                      message={item}
+                      showSenderMeta={showSenderMeta}
+                      onPressMedia={setViewerMedia}
+                      onPressAvatar={(actor) =>
+                        router.push({
+                          pathname: '/profile/[did]',
+                          params: { did: encodeURIComponent(actor) },
+                        })
+                      }
+                    />
+                  </View>
+                );
+              }}
+              ListEmptyComponent={
+                <View style={styles.emptyWrap}>
+                  <Text style={styles.emptyText}>
+                    {chatAvailable
+                      ? '2人だけが読める Spaces チャットを始めましょう'
+                      : 'このチャットは現在利用できません'}
+                  </Text>
+                </View>
+              }
+            />
+          )}
+        </View>
+
+        <ChatInputBar
+          inputRef={inputRef}
+          value={inputText}
+          onChangeText={handleChangeText}
+          onSend={() => void handleSend()}
+          isSending={isSending}
+          maxLength={LIMITS.chatMaxGraphemes}
+          placeholder={
+            chatAvailable
+              ? 'Spaces メッセージを入力'
+              : 'Spaces チャット権限が必要です'
+          }
+        />
+      </KeyboardAvoidingView>
+
+      <MediaViewerModal
+        media={viewerMedia}
+        onClose={() => setViewerMedia(null)}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  backBtn: { padding: 2 },
+  titleCol: { flex: 1 },
+  headerTitle: {
+    fontSize: 16.5,
+    fontWeight: '700',
+  },
+  headerSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rightBtn: { padding: 4 },
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: 12,
+  },
+  chatArea: {
+    flex: 1,
+    position: 'relative',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listContent: {
+    paddingVertical: 12,
+  },
+  emptyWrap: {
+    paddingVertical: 40,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13.5,
+    textAlign: 'center',
+  },
+});
