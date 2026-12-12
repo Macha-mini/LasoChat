@@ -11,7 +11,11 @@ import {
   saveAuthMeta,
   type StoredAuthMeta,
 } from '@/src/services/atproto/client';
-import { loginWithOAuth, restoreOAuthSession } from '@/src/services/atproto/oauth';
+import {
+  completeWebOAuthCallback,
+  loginWithOAuth,
+  restoreOAuthSession,
+} from '@/src/services/atproto/oauth';
 import {
   connectForSession,
   destroyBluelinesClient,
@@ -38,6 +42,9 @@ interface AuthState {
     handleOrPds: string;
     clientMetadataUrl?: string;
   }) => Promise<void>;
+  completeOAuthCallback: (
+    clientMetadataUrl?: string
+  ) => Promise<'authenticated' | 'popup_continued' | 'none'>;
   switchAccount: (targetDid: string) => Promise<void>;
   removeAccount: (targetDid: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -144,6 +151,34 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'OAuthログインに失敗しました。';
+      set({ error: message });
+      throw err;
+    }
+  },
+
+  completeOAuthCallback: async (clientMetadataUrl) => {
+    set({ error: null });
+    try {
+      const res = await completeWebOAuthCallback(clientMetadataUrl);
+      if (res.status !== 'authenticated') {
+        return res.status;
+      }
+      const accounts = await loadStoredAccounts();
+      usePreferencesStore.getState().switchAccountCache(res.did);
+      set({
+        status: 'authenticated',
+        did: res.did,
+        handle: res.handle,
+        authMethod: 'oauth',
+        serviceUrl: 'https://bsky.social',
+        accounts,
+        error: null,
+      });
+      void connectForSession(res.did);
+      return 'authenticated';
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'OAuthコールバックの処理に失敗しました。';
       set({ error: message });
       throw err;
     }

@@ -10,6 +10,7 @@ import { saveAuthMeta, setActiveAgent } from './client';
 
 let oauthClientInstance: unknown = null;
 let oauthClientScope: string | null = null;
+let oauthClientMetadataUrl: string | null = null;
 
 export function buildOAuthScope(includeBluelinesSpaces = true): string {
   const base = 'atproto transition:generic transition:chat.bsky';
@@ -22,7 +23,17 @@ export function buildOAuthScope(includeBluelinesSpaces = true): string {
 
 export function getConfiguredClientMetadataUrl(): string | null {
   const url = process.env.EXPO_PUBLIC_ATPROTO_CLIENT_METADATA_URL?.trim();
-  return url && url.length > 0 ? url : null;
+  if (url && url.length > 0) return url;
+
+  if (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'https:'
+  ) {
+    return `${window.location.origin}/client-metadata.json`;
+  }
+
+  return null;
 }
 
 async function loadOAuthModule() {
@@ -59,11 +70,18 @@ export async function getOAuthClient(
   const { ExpoOAuthClient } = await loadOAuthModule();
   const scope = buildOAuthScope(includeBluelinesSpaces);
 
-  if (oauthClientInstance && oauthClientScope === scope) {
+  if (
+    oauthClientInstance &&
+    oauthClientScope === scope &&
+    oauthClientMetadataUrl === metadataUrl
+  ) {
     return oauthClientInstance as InstanceType<typeof ExpoOAuthClient>;
   }
 
-  const redirectUri = Linking.createURL('/oauth-callback');
+  const redirectUri =
+    Platform.OS === 'web' && typeof window !== 'undefined'
+      ? `${window.location.origin}/oauth-callback`
+      : Linking.createURL('/oauth-callback');
 
   const client = new ExpoOAuthClient({
     clientMetadata: {
@@ -83,30 +101,23 @@ export async function getOAuthClient(
 
   oauthClientInstance = client;
   oauthClientScope = scope;
+  oauthClientMetadataUrl = metadataUrl;
   return client;
 }
 
-export async function loginWithOAuth(params: {
-  handleOrPds: string;
-  clientMetadataUrl?: string;
-  includeBluelinesSpaces?: boolean;
-}): Promise<{ agent: Agent; did: string; handle: string }> {
-  const includeSpaces = params.includeBluelinesSpaces ?? true;
-  const scope = buildOAuthScope(includeSpaces);
-  const client = await getOAuthClient(params.clientMetadataUrl, includeSpaces);
-  const session = await client.signIn(params.handleOrPds.trim(), {
-    scope,
-  });
-
-  const agent = new Agent(session);
+async function finalizeOAuthSession(
+  session: { did: string },
+  fallbackHandle?: string
+): Promise<{ agent: Agent; did: string; handle: string }> {
+  const agent = new Agent(session as ConstructorParameters<typeof Agent>[0]);
   setActiveAgent(agent, null);
 
-  let handle = params.handleOrPds.trim();
+  let handle = fallbackHandle?.trim() || session.did;
   try {
     const profile = await agent.getProfile({ actor: session.did });
     handle = profile.data.handle;
   } catch {
-    // Fallback to input handle
+    // Fallback to input handle or DID
   }
 
   await saveAuthMeta({
@@ -121,6 +132,84 @@ export async function loginWithOAuth(params: {
     did: session.did,
     handle,
   };
+}
+
+export async function loginWithOAuth(params: {
+  handleOrPds: string;
+  clientMetadataUrl?: string;
+  includeBluelinesSpaces?: boolean;
+}): Promise<{ agent: Agent; did: string; handle: string }> {
+  const includeSpaces = params.includeBluelinesSpaces ?? true;
+  const scope = buildOAuthScope(includeSpaces);
+  const client = await getOAuthClient(params.clientMetadataUrl, includeSpaces);
+
+  // On Web (especially iOS/Android PWA standalone mode and Safari), full-page redirect
+  // avoids popup blockers and isolated Storage/BroadcastChannel contexts.
+  if (
+    Platform.OS === 'web' &&
+    'signInRedirect' in client &&
+    typeof (client as { signInRedirect?: unknown }).signInRedirect === 'function'
+  ) {
+    const webClient = client as unknown as {
+      signInRedirect: (input: string, options?: { scope?: string }) => Promise<never>;
+    };
+    await webClient.signInRedirect(params.handleOrPds.trim(), { scope });
+  }
+
+  const session = await client.signIn(params.handleOrPds.trim(), {
+    scope,
+  });
+
+  return finalizeOAuthSession(session, params.handleOrPds);
+}
+
+export type WebOAuthCallbackResult =
+  | { status: 'authenticated'; agent: Agent; did: string; handle: string }
+  | { status: 'popup_continued' }
+  | { status: 'none' };
+
+export async function completeWebOAuthCallback(
+  clientMetadataUrl?: string
+): Promise<WebOAuthCallbackResult> {
+  if (Platform.OS !== 'web') {
+    return { status: 'none' };
+  }
+
+  const metadataUrl = clientMetadataUrl || getConfiguredClientMetadataUrl();
+  if (!metadataUrl) {
+    return { status: 'none' };
+  }
+
+  const client = await getOAuthClient(metadataUrl);
+  if (
+    !('handleCallback' in client) ||
+    typeof (client as { handleCallback?: unknown }).handleCallback !== 'function'
+  ) {
+    return { status: 'none' };
+  }
+
+  try {
+    const webClient = client as unknown as {
+      handleCallback: () => Promise<{ did: string } | null>;
+    };
+    const session = await webClient.handleCallback();
+    if (!session) {
+      return { status: 'none' };
+    }
+    const result = await finalizeOAuthSession(session);
+    return { status: 'authenticated', ...result };
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : '';
+    const ctorName =
+      err && typeof err === 'object' ? (err as { constructor?: { name?: string } }).constructor?.name : '';
+    if (
+      errName === 'LoginContinuedInParentWindowError' ||
+      ctorName === 'LoginContinuedInParentWindowError'
+    ) {
+      return { status: 'popup_continued' };
+    }
+    throw err;
+  }
 }
 
 export async function restoreOAuthSession(did: string): Promise<Agent | null> {

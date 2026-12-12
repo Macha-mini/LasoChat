@@ -1,0 +1,19 @@
+{
+  "client_id": "https://lasochat.vercel.app/client-metadata.json",
+  "client_name": "LasoChat",
+  "client_uri": "https://lasochat.vercel.app",
+  "redirect_uris": [
+    "https://lasochat.vercel.app/oauth-callback"
+  ],
+  "scope": "atproto transition:generic transition:chat.bsky include:stream.bluelines.authCall?aud=did:web:bluelines.stream%23bluelines_call include:stream.bluelines.authChat",
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "application_type": "native",
+  "dpop_bound_access_tokens": true
+}

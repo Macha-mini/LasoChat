@@ -73,7 +73,8 @@ function RootNavigator({ ready }: { ready: boolean }) {
   useEffect(() => {
     if (!ready) return;
     const inLogin = segments[0] === 'login';
-    const inPublicRoute = inLogin || segments[0] === 'legal';
+    const inPublicRoute =
+      inLogin || segments[0] === 'legal' || segments[0] === 'oauth-callback';
 
     if (status === 'unauthenticated') {
       initialRestoredRef.current = false;
@@ -121,6 +122,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
           fullScreenGestureEnabled: true,
         }}>
         <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="oauth-callback" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="room/feed/[uri]"
