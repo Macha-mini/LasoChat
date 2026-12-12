@@ -250,7 +250,7 @@ export default function CallsScreen() {
                 : 'bluelines.stream の規約に未同意です'}
             </Text>
             <Text style={[styles.noticeBody, { color: palette.textSecondary }]}>
-              Bluelines 通話（最大4人）・オンライン状態の共有・暗号化 Spaces チャットを利用するには、外部サービス bluelines.stream の利用規約およびプライバシーポリシーへの同意が必要です。同意しない場合も Bluesky のタイムラインや DM は通常通り使えます。
+              Bluelines 通話（最大4人）・オンライン状態の共有・Spaces チャットを利用するには、外部サービス bluelines.stream の利用規約およびプライバシーポリシーへの同意が必要です。同意しない場合も Bluesky のタイムラインや DM は通常通り使えます。
             </Text>
             <View style={styles.legalLinksRow}>
               <Pressable
