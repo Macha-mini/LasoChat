@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getConfiguredClientMetadataUrl } from '@/src/services/atproto/oauth';
 import { useAuthStore } from '@/src/store/authStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 
@@ -48,9 +47,6 @@ export default function LoginScreen() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [serviceUrl, setServiceUrl] = useState('https://bsky.social');
-  const [metadataUrl, setMetadataUrl] = useState(
-    getConfiguredClientMetadataUrl() ?? ''
-  );
   const [submitting, setSubmitting] = useState(false);
 
   const normalizedIdentifier = normalizeLoginIdentifier(identifier);
@@ -71,7 +67,6 @@ export default function LoginScreen() {
       } else {
         await signInOAuth({
           handleOrPds: normalizedIdentifier,
-          clientMetadataUrl: metadataUrl.trim() || undefined,
         });
       }
       if (isAddAccount) {
@@ -217,25 +212,9 @@ export default function LoginScreen() {
                 />
               </>
             ) : (
-              <>
-                <Text style={[styles.label, { color: palette.textSecondary }]}>
-                  Client Metadata URL (HTTPS)
-                </Text>
-                <TextInput
-                  value={metadataUrl}
-                  onChangeText={setMetadataUrl}
-                  placeholder="https://your-domain.example/client-metadata.json"
-                  placeholderTextColor={palette.textMuted}
-                  autoCapitalize="none"
-                  style={[
-                    styles.input,
-                    { backgroundColor: palette.inputBg, color: palette.textPrimary },
-                  ]}
-                />
-                <Text style={[styles.oauthHint, { color: palette.textMuted }]}>
-                  ATProto OAuth（Bluesky TL/DM + Bluelines 通話・Spaces 権限）を使用します。
-                </Text>
-              </>
+              <Text style={[styles.oauthHint, { color: palette.textMuted }]}>
+                ATProto OAuth（Bluesky TL/DM + Bluelines 通話・Spaces 権限）を使用します。
+              </Text>
             )}
 
             {error && (
