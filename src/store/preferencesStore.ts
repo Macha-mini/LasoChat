@@ -68,6 +68,7 @@ interface PreferencesState {
   chatBgPreset: ChatBgPresetId;
   bubbleColorPreset: BubbleColorPresetId;
   chatBgImageUri: string | null;
+  roomBgImageUris: Record<string, string>;
   chatTextTone: ChatTextTone;
   sensitiveMediaMode: SensitiveMediaMode;
   lastActiveTab: AppTabKey;
@@ -84,12 +85,15 @@ interface PreferencesState {
   notificationsEnabled: boolean;
   feedUnreadBadgesEnabled: boolean;
   bluelinesEnabled: boolean;
+  bluelinesChoiceMade: boolean;
+  bluelinesTermsAccepted: boolean;
   setHasHydrated: (hydrated: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setAccentColorPreset: (preset: AccentColorPresetId) => void;
   setChatBgPreset: (preset: ChatBgPresetId) => void;
   setBubbleColorPreset: (preset: BubbleColorPresetId) => void;
   setChatBgImageUri: (uri: string | null) => void;
+  setRoomBgImageUri: (roomId: string, uri: string | null) => void;
   setChatTextTone: (tone: ChatTextTone) => void;
   setSensitiveMediaMode: (mode: SensitiveMediaMode) => void;
   setLastActiveTab: (tab: AppTabKey) => void;
@@ -105,6 +109,8 @@ interface PreferencesState {
   setNotificationsEnabled: (enabled: boolean) => void;
   setFeedUnreadBadgesEnabled: (enabled: boolean) => void;
   setBluelinesEnabled: (enabled: boolean) => void;
+  setBluelinesChoiceMade: (made: boolean) => void;
+  setBluelinesTermsAccepted: (accepted: boolean) => void;
   togglePinRoom: (roomId: string) => void;
   isRoomPinned: (roomId: string) => boolean;
 }
@@ -118,6 +124,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       chatBgPreset: 'sky_blue',
       bubbleColorPreset: 'sky',
       chatBgImageUri: null,
+      roomBgImageUris: {},
       chatTextTone: 'auto',
       sensitiveMediaMode: 'warn',
       lastActiveTab: 'talks',
@@ -133,13 +140,25 @@ export const usePreferencesStore = create<PreferencesState>()(
       presenceFilter: 'following-or-follower',
       notificationsEnabled: true,
       feedUnreadBadgesEnabled: true,
-      bluelinesEnabled: true,
+      bluelinesEnabled: false,
+      bluelinesChoiceMade: false,
+      bluelinesTermsAccepted: false,
       setHasHydrated: (_hasHydrated) => set({ _hasHydrated }),
       setThemeMode: (themeMode) => set({ themeMode }),
       setAccentColorPreset: (accentColorPreset) => set({ accentColorPreset }),
       setChatBgPreset: (chatBgPreset) => set({ chatBgPreset, chatBgImageUri: null }),
       setBubbleColorPreset: (bubbleColorPreset) => set({ bubbleColorPreset }),
       setChatBgImageUri: (chatBgImageUri) => set({ chatBgImageUri }),
+      setRoomBgImageUri: (roomId, uri) =>
+        set((state) => {
+          const next = { ...state.roomBgImageUris };
+          if (uri) {
+            next[roomId] = uri;
+          } else {
+            delete next[roomId];
+          }
+          return { roomBgImageUris: next };
+        }),
       setChatTextTone: (chatTextTone) => set({ chatTextTone }),
       setSensitiveMediaMode: (sensitiveMediaMode) => set({ sensitiveMediaMode }),
       setLastActiveTab: (lastActiveTab) => set({ lastActiveTab }),
@@ -242,6 +261,8 @@ export const usePreferencesStore = create<PreferencesState>()(
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
       setFeedUnreadBadgesEnabled: (feedUnreadBadgesEnabled) => set({ feedUnreadBadgesEnabled }),
       setBluelinesEnabled: (bluelinesEnabled) => set({ bluelinesEnabled }),
+      setBluelinesChoiceMade: (bluelinesChoiceMade) => set({ bluelinesChoiceMade }),
+      setBluelinesTermsAccepted: (bluelinesTermsAccepted) => set({ bluelinesTermsAccepted }),
       togglePinRoom: (roomId) => {
         const current = get().pinnedRoomIds;
         const exists = current.includes(roomId);
@@ -262,6 +283,7 @@ export const usePreferencesStore = create<PreferencesState>()(
         chatBgPreset: state.chatBgPreset,
         bubbleColorPreset: state.bubbleColorPreset,
         chatBgImageUri: state.chatBgImageUri,
+        roomBgImageUris: state.roomBgImageUris,
         chatTextTone: state.chatTextTone,
         sensitiveMediaMode: state.sensitiveMediaMode,
         lastActiveTab: state.lastActiveTab,
@@ -278,6 +300,8 @@ export const usePreferencesStore = create<PreferencesState>()(
         notificationsEnabled: state.notificationsEnabled,
         feedUnreadBadgesEnabled: state.feedUnreadBadgesEnabled,
         bluelinesEnabled: state.bluelinesEnabled,
+        bluelinesChoiceMade: state.bluelinesChoiceMade,
+        bluelinesTermsAccepted: state.bluelinesTermsAccepted,
       }),
       onRehydrateStorage: () => (state) => {
         if (state && (state.lastActiveTab as string) === 'timeline') {

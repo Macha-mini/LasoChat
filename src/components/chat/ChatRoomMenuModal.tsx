@@ -35,6 +35,7 @@ interface ChatRoomMenuModalProps {
   onChangeFilter: (filter: ChatContentFilter) => void;
   showContentFilters?: boolean;
   feedUri?: string;
+  roomId?: string;
 }
 
 const FILTER_OPTIONS: {
@@ -60,11 +61,16 @@ export function ChatRoomMenuModal({
   onChangeFilter,
   showContentFilters = true,
   feedUri,
+  roomId,
 }: ChatRoomMenuModalProps) {
   const { palette, isDark } = useAppTheme();
   const chatBgPreset = usePreferencesStore((s) => s.chatBgPreset);
   const bubbleColorPreset = usePreferencesStore((s) => s.bubbleColorPreset);
-  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
+  const globalChatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
+  const roomBgImageUri = usePreferencesStore((s) =>
+    roomId ? s.roomBgImageUris[roomId] : undefined
+  );
+  const chatBgImageUri = roomBgImageUri ?? globalChatBgImageUri;
   const chatTextTone = usePreferencesStore((s) => s.chatTextTone);
   const feedFilter = usePreferencesStore((s) =>
     feedUri
@@ -75,6 +81,7 @@ export function ChatRoomMenuModal({
   const setChatBgPreset = usePreferencesStore((s) => s.setChatBgPreset);
   const setBubbleColorPreset = usePreferencesStore((s) => s.setBubbleColorPreset);
   const setChatBgImageUri = usePreferencesStore((s) => s.setChatBgImageUri);
+  const setRoomBgImageUri = usePreferencesStore((s) => s.setRoomBgImageUri);
   const setChatTextTone = usePreferencesStore((s) => s.setChatTextTone);
   const setFeedFilter = usePreferencesStore((s) => s.setFeedFilter);
 
@@ -91,7 +98,11 @@ export function ChatRoomMenuModal({
     });
 
     if (!result.canceled && result.assets[0]?.uri) {
-      setChatBgImageUri(result.assets[0].uri);
+      if (roomId) {
+        setRoomBgImageUri(roomId, result.assets[0].uri);
+      } else {
+        setChatBgImageUri(result.assets[0].uri);
+      }
       onClose();
     }
   };
@@ -284,6 +295,9 @@ export function ChatRoomMenuModal({
                     <Pressable
                       key={preset.id}
                       onPress={() => {
+                        if (roomId && roomBgImageUri) {
+                          setRoomBgImageUri(roomId, null);
+                        }
                         setChatBgPreset(preset.id);
                         setChatTextTone('auto');
                         onClose();
@@ -344,12 +358,18 @@ export function ChatRoomMenuModal({
               {chatBgImageUri && (
                 <Pressable
                   onPress={() => {
-                    setChatBgImageUri(null);
+                    if (roomId && roomBgImageUri) {
+                      setRoomBgImageUri(roomId, null);
+                    } else {
+                      setChatBgImageUri(null);
+                    }
                     onClose();
                   }}
                   style={styles.resetBtn}>
                   <Text style={{ color: palette.danger, fontSize: 13.5, fontWeight: '600' }}>
-                    背景画像をリセット
+                    {roomId && roomBgImageUri
+                      ? 'このトークの背景画像をリセット'
+                      : '背景画像をリセット'}
                   </Text>
                 </Pressable>
               )}

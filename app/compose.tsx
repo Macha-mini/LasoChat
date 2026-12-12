@@ -21,6 +21,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
+import { ImeSafeTextInput } from '@/src/components/common/ImeSafeTextInput';
 import {
   createBlueskyPost,
   createBlueskyThread,
@@ -378,7 +379,7 @@ export default function ComposeScreen() {
                     </Text>
                   </View>
 
-                  <TextInput
+                  <ImeSafeTextInput
                     value={item.text}
                     onChangeText={(t) => updateItemText(idx, t)}
                     onFocus={() => setActiveIndex(idx)}
@@ -387,7 +388,6 @@ export default function ComposeScreen() {
                     selectionColor={palette.accent}
                     multiline
                     autoFocus={idx === 0}
-                    maxLength={300}
                     style={[
                       styles.editor,
                       styles.editorTextMetric,

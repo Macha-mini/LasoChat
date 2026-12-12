@@ -6,10 +6,10 @@ import {
   Alert,
   Modal,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -19,7 +19,6 @@ import {
   SafeAreaView,
 } from 'react-native-safe-area-context';
 
-import { RichTextView } from '@/src/components/common/RichTextView';
 import {
   muteActor,
   REPORT_REASON_OPTIONS,
@@ -112,14 +111,14 @@ export function MessageContextMenu({
               <Text numberOfLines={1} style={[styles.previewAuthor, { color: palette.textSecondary }]}>
                 {message.author.displayName || `@${message.author.handle}`}
               </Text>
-              <ScrollView style={styles.previewScroll} showsVerticalScrollIndicator={false}>
-                <RichTextView
-                  text={message.text || '(添付メディア)'}
-                  facets={message.facets}
-                  selectable
-                  style={[styles.previewText, { color: palette.textPrimary }]}
-                />
-              </ScrollView>
+              <TextInput
+                editable={false}
+                multiline
+                selectTextOnFocus={false}
+                scrollEnabled
+                value={message.text || '(添付メディア)'}
+                style={[styles.previewScroll, styles.previewText, { color: palette.textPrimary }]}
+              />
             </View>
 
           {/* Top Reaction Bar */}
@@ -388,6 +387,7 @@ const styles = StyleSheet.create({
   previewText: {
     fontSize: 14.5,
     lineHeight: 20,
+    padding: 0,
   },
   reactionBar: {
     flexDirection: 'row',

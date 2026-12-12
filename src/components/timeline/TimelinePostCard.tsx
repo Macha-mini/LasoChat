@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import React, { useState } from 'react';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { QuotedPostCard } from '@/src/components/chat/QuotedPostCard';
 import { Avatar } from '@/src/components/common/Avatar';
@@ -468,17 +468,16 @@ export function TimelinePostCard({
         </View>
 
         {Boolean(msg.text) && (
-          <RichTextView
-            text={msg.text}
-            facets={msg.facets}
-            onPressMention={onPressAvatar}
-            onPressTag={onPressTag}
-            style={{
-              color: palette.textPrimary,
-              marginTop: 12,
-              fontSize: 17,
-              lineHeight: 24,
-            }}
+          <TextInput
+            editable={false}
+            multiline
+            scrollEnabled={false}
+            selectTextOnFocus={false}
+            value={msg.text}
+            style={[
+              styles.focusBodyInput,
+              { color: palette.textPrimary },
+            ]}
           />
         )}
 
@@ -1143,6 +1142,13 @@ const styles = StyleSheet.create({
   focusHandle: {
     fontSize: 13.5,
     marginTop: 1,
+  },
+  focusBodyInput: {
+    marginTop: 12,
+    fontSize: 17,
+    lineHeight: 24,
+    padding: 0,
+    textAlignVertical: 'top',
   },
   focusDate: {
     fontSize: 13,

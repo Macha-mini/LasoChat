@@ -9,6 +9,7 @@ import { useAppTheme } from '@/src/theme/ThemeContext';
 interface RichTextViewProps {
   text: string;
   facets?: AppBskyRichtextFacet.Main[];
+  autoDetectFacets?: boolean;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
   selectable?: boolean;
@@ -28,6 +29,7 @@ export function openInAppBrowser(url: string) {
 export function RichTextView({
   text,
   facets,
+  autoDetectFacets = false,
   style,
   numberOfLines,
   selectable,
@@ -40,8 +42,11 @@ export function RichTextView({
 
   const segments = useMemo(() => {
     const rt = new RichText({ text, facets });
+    if (autoDetectFacets && (!facets || facets.length === 0)) {
+      rt.detectFacetsWithoutResolution();
+    }
     return Array.from(rt.segments());
-  }, [text, facets]);
+  }, [text, facets, autoDetectFacets]);
 
   const linkColor = isSelfBubble
     ? isDark

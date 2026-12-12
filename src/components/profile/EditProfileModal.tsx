@@ -22,8 +22,10 @@ import {
 } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/src/components/common/Avatar';
+import { ImeSafeTextInput } from '@/src/components/common/ImeSafeTextInput';
 import {
   type ProfileImageInput,
+  type ProfileLinkInput,
   updateMyProfile,
 } from '@/src/services/atproto/profile';
 import { useAppTheme } from '@/src/theme/ThemeContext';
@@ -38,7 +40,18 @@ interface EditProfileModalProps {
     pronouns?: string;
     avatar?: string;
     banner?: string;
+    links?: { uri?: string; cid?: string; url: string; title?: string }[];
   };
+}
+
+interface EditableLink {
+  key: string;
+  uri?: string;
+  cid?: string;
+  url: string;
+  title: string;
+  initialUrl: string;
+  initialTitle: string;
 }
 
 export function EditProfileModal({
@@ -52,6 +65,17 @@ export function EditProfileModal({
   const [displayName, setDisplayName] = useState(initial.displayName ?? '');
   const [description, setDescription] = useState(initial.description ?? '');
   const [pronouns, setPronouns] = useState(initial.pronouns ?? '');
+  const [links, setLinks] = useState<EditableLink[]>(() =>
+    (initial.links ?? []).map((l, idx) => ({
+      key: l.uri || `init-${idx}`,
+      uri: l.uri,
+      cid: l.cid,
+      url: l.url,
+      title: l.title ?? '',
+      initialUrl: l.url,
+      initialTitle: l.title ?? '',
+    }))
+  );
   // undefined = unchanged, null = removed, object = newly picked
   const [nextAvatar, setNextAvatar] = useState<ProfileImageInput | null | undefined>(
     undefined
@@ -66,12 +90,23 @@ export function EditProfileModal({
   const previewBanner =
     nextBanner === null ? undefined : nextBanner?.uri ?? initial.banner;
 
+  const initialLinksSerialized = JSON.stringify(
+    (initial.links ?? []).map((l) => ({ url: l.url, title: l.title ?? '' }))
+  );
+  const currentLinksSerialized = JSON.stringify(
+    links
+      .filter((l) => l.url.trim().length > 0)
+      .map((l) => ({ url: l.url.trim(), title: l.title.trim() }))
+  );
+  const linksChanged = initialLinksSerialized !== currentLinksSerialized;
+
   const hasChanges =
     displayName !== (initial.displayName ?? '') ||
     description !== (initial.description ?? '') ||
     pronouns !== (initial.pronouns ?? '') ||
     nextAvatar !== undefined ||
-    nextBanner !== undefined;
+    nextBanner !== undefined ||
+    linksChanged;
 
   const pickImage = async (target: 'avatar' | 'banner') => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -137,12 +172,28 @@ export function EditProfileModal({
     if (!hasChanges || saving) return;
     setSaving(true);
     try {
+      const linkInputs: ProfileLinkInput[] | undefined = linksChanged
+        ? links
+            .filter((l) => l.url.trim().length > 0)
+            .map((l) => ({
+              uri: l.uri,
+              cid: l.cid,
+              url: l.url.trim(),
+              title: l.title.trim() || undefined,
+              unchanged:
+                Boolean(l.uri && l.cid) &&
+                l.url.trim() === l.initialUrl &&
+                l.title.trim() === l.initialTitle,
+            }))
+        : undefined;
+
       await updateMyProfile({
         displayName,
         description,
         pronouns,
         avatar: nextAvatar,
         banner: nextBanner,
+        links: linkInputs,
       });
       await onSaved();
       onClose();
@@ -273,7 +324,7 @@ export function EditProfileModal({
               <Text style={[styles.label, { color: palette.textSecondary }]}>
                 名前
               </Text>
-              <TextInput
+              <ImeSafeTextInput
                 value={displayName}
                 onChangeText={setDisplayName}
                 maxLength={64}
@@ -293,10 +344,9 @@ export function EditProfileModal({
               <Text style={[styles.label, { color: palette.textSecondary }]}>
                 自己紹介
               </Text>
-              <TextInput
+              <ImeSafeTextInput
                 value={description}
                 onChangeText={setDescription}
-                maxLength={256}
                 multiline
                 placeholder="自己紹介を入力..."
                 placeholderTextColor={palette.textMuted}
@@ -319,7 +369,7 @@ export function EditProfileModal({
                 代名詞（呼び方）
               </Text>
               <View style={styles.pronounsRow}>
-                <TextInput
+                <ImeSafeTextInput
                   value={pronouns}
                   onChangeText={setPronouns}
                   maxLength={20}
@@ -334,6 +384,127 @@ export function EditProfileModal({
                   ]}
                 />
               </View>
+            </View>
+
+            <View style={styles.field}>
+              <View style={styles.linksHeaderRow}>
+                <Text style={[styles.label, { color: palette.textSecondary }]}>
+                  リンク
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    setLinks((prev) => [
+                      ...prev,
+                      {
+                        key: `new-${Date.now()}-${Math.random()}`,
+                        url: '',
+                        title: '',
+                        initialUrl: '',
+                        initialTitle: '',
+                      },
+                    ])
+                  }
+                  hitSlop={8}
+                  style={styles.addLinkBtn}>
+                  <Ionicons name="add-circle-outline" size={17} color={palette.accent} />
+                  <Text style={{ color: palette.accent, fontSize: 13, fontWeight: '600' }}>
+                    リンクを追加
+                  </Text>
+                </Pressable>
+              </View>
+
+              {links.map((linkItem, idx) => (
+                <View
+                  key={linkItem.key}
+                  style={[
+                    styles.linkEditorCard,
+                    {
+                      backgroundColor: palette.surfaceSecondary,
+                      borderColor: palette.separator,
+                    },
+                  ]}>
+                  <View style={styles.linkEditorTop}>
+                    <Text style={{ color: palette.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                      リンク {idx + 1}
+                    </Text>
+                    <View style={styles.linkOrderBtns}>
+                      <Pressable
+                        disabled={idx === 0}
+                        onPress={() =>
+                          setLinks((prev) => {
+                            const copy = [...prev];
+                            const [m] = copy.splice(idx, 1);
+                            copy.splice(idx - 1, 0, m);
+                            return copy;
+                          })
+                        }
+                        hitSlop={6}
+                        style={idx === 0 ? { opacity: 0.3 } : undefined}>
+                        <Ionicons name="chevron-up" size={17} color={palette.textPrimary} />
+                      </Pressable>
+                      <Pressable
+                        disabled={idx === links.length - 1}
+                        onPress={() =>
+                          setLinks((prev) => {
+                            const copy = [...prev];
+                            const [m] = copy.splice(idx, 1);
+                            copy.splice(idx + 1, 0, m);
+                            return copy;
+                          })
+                        }
+                        hitSlop={6}
+                        style={idx === links.length - 1 ? { opacity: 0.3 } : undefined}>
+                        <Ionicons name="chevron-down" size={17} color={palette.textPrimary} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          setLinks((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        hitSlop={6}>
+                        <Ionicons name="trash-outline" size={16} color={palette.danger} />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <TextInput
+                    value={linkItem.url}
+                    onChangeText={(t) =>
+                      setLinks((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, url: t } : it))
+                      )
+                    }
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    placeholder="https://example.com"
+                    placeholderTextColor={palette.textMuted}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: palette.inputBg,
+                        color: palette.textPrimary,
+                      },
+                    ]}
+                  />
+                  <ImeSafeTextInput
+                    value={linkItem.title}
+                    onChangeText={(t) =>
+                      setLinks((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, title: t } : it))
+                      )
+                    }
+                    placeholder="タイトル（省略可）"
+                    placeholderTextColor={palette.textMuted}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: palette.inputBg,
+                        color: palette.textPrimary,
+                      },
+                    ]}
+                  />
+                </View>
+              ))}
             </View>
           </View>
         </ScrollView>
@@ -454,5 +625,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     fontSize: 14.5,
+  },
+  linksHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  addLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  linkEditorCard: {
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 10,
+    gap: 8,
+  },
+  linkEditorTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  linkOrderBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
 });

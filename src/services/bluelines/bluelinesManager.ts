@@ -339,7 +339,8 @@ function attachClientListeners(client: BluelinesClient): void {
 
 export async function connectForSession(did: string): Promise<void> {
   if (!did) return;
-  if (!usePreferencesStore.getState().bluelinesEnabled) {
+  const prefs = usePreferencesStore.getState();
+  if (!prefs.bluelinesEnabled || !prefs.bluelinesTermsAccepted) {
     return;
   }
 
@@ -429,7 +430,8 @@ export async function acceptConsentAndReconnect(): Promise<void> {
 }
 
 export async function reconnectBluelines(): Promise<void> {
-  if (!usePreferencesStore.getState().bluelinesEnabled) return;
+  const prefs = usePreferencesStore.getState();
+  if (!prefs.bluelinesEnabled || !prefs.bluelinesTermsAccepted) return;
   const did = clientDid ?? useBluelinesStore.getState().activeDid;
   if (!did) return;
   destroyBluelinesClient();
@@ -440,11 +442,29 @@ export async function setBluelinesConnectionEnabled(
   enabled: boolean,
   did?: string
 ): Promise<void> {
-  usePreferencesStore.getState().setBluelinesEnabled(enabled);
+  const prefs = usePreferencesStore.getState();
+  prefs.setBluelinesChoiceMade(true);
+  if (enabled && !prefs.bluelinesTermsAccepted) {
+    prefs.setBluelinesEnabled(false);
+    destroyBluelinesClient();
+    return;
+  }
+  prefs.setBluelinesEnabled(enabled);
   if (!enabled) {
     destroyBluelinesClient();
     return;
   }
+  const targetDid = did ?? clientDid ?? useBluelinesStore.getState().activeDid;
+  if (targetDid) {
+    await connectForSession(targetDid);
+  }
+}
+
+export async function acceptBluelinesTermsAndConnect(did?: string): Promise<void> {
+  const prefs = usePreferencesStore.getState();
+  prefs.setBluelinesTermsAccepted(true);
+  prefs.setBluelinesChoiceMade(true);
+  prefs.setBluelinesEnabled(true);
   const targetDid = did ?? clientDid ?? useBluelinesStore.getState().activeDid;
   if (targetDid) {
     await connectForSession(targetDid);

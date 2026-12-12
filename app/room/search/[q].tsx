@@ -47,16 +47,19 @@ import type { ChatMessageItem } from '@/src/types/domain';
 import { getDateKey } from '@/src/utils/date';
 
 export default function SearchPostsRoomScreen() {
-  const { palette } = useAppTheme();
+  const { palette, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
   const did = useAuthStore((s) => s.did) ?? '';
   const handle = useAuthStore((s) => s.handle) ?? '';
-  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
 
   const params = useLocalSearchParams<{ q: string }>();
   const query = decodeURIComponent(params.q || '').trim();
+  const roomId = `search:${query}`;
+  const chatBgImageUri = usePreferencesStore(
+    (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
+  );
 
   const flatListRef = useRef<FlatList<ChatMessageItem>>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -184,44 +187,52 @@ export default function SearchPostsRoomScreen() {
     }
   };
 
+  const headerBg = chatBgImageUri
+    ? isDark
+      ? 'rgba(12, 16, 22, 0.48)'
+      : 'rgba(0, 0, 0, 0.28)'
+    : palette.chatHeaderBg;
+  const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
+  const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
+
   return (
     <View style={[styles.safe, { backgroundColor: palette.chatBackground }]}>
+      {chatBgImageUri && (
+        <Image
+          source={{ uri: chatBgImageUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      )}
       <View
         style={[
           styles.header,
           {
             paddingTop: insets.top + 8,
-            backgroundColor: palette.chatHeaderBg,
+            backgroundColor: headerBg,
             borderBottomColor: 'rgba(255,255,255,0.14)',
           },
         ]}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
+          <Ionicons name="chevron-back" size={26} color={headerFg} />
         </Pressable>
         <View style={styles.titleCol}>
-          <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
+          <Text numberOfLines={1} style={[styles.headerTitle, { color: headerFg }]}>
             検索: {query}
           </Text>
-          <Text style={[styles.headerSub, { color: palette.chatHeaderSubText }]}>
+          <Text style={[styles.headerSub, { color: headerSubFg }]}>
             投稿検索ルーム
           </Text>
         </View>
         <Pressable onPress={() => setRoomMenuOpen(true)} hitSlop={10} style={styles.rightBtn}>
-          <Ionicons name="menu" size={23} color={palette.chatHeaderText} />
+          <Ionicons name="menu" size={23} color={headerFg} />
         </Pressable>
       </View>
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: palette.chatBackground }}
+        style={{ flex: 1, backgroundColor: chatBgImageUri ? 'transparent' : palette.chatBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.chatArea}>
-          {chatBgImageUri && (
-            <Image
-              source={{ uri: chatBgImageUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
-          )}
 
           {searchQuery.isLoading ? (
             <View style={styles.center}>
@@ -344,6 +355,7 @@ export default function SearchPostsRoomScreen() {
           allowMedia
           mediaAttachments={mediaAttachments}
           onChangeMedia={setMediaAttachments}
+          hasWallpaper={Boolean(chatBgImageUri)}
         />
       </KeyboardAvoidingView>
 
@@ -352,6 +364,7 @@ export default function SearchPostsRoomScreen() {
         onClose={() => setRoomMenuOpen(false)}
         filter={contentFilter}
         onChangeFilter={setContentFilter}
+        roomId={roomId}
       />
 
       <MediaViewerModal

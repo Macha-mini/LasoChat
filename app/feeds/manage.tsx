@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { type AppBskyActorDefs } from '@atproto/api';
+import { type AppBskyActorDefs, type AppBskyGraphDefs } from '@atproto/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/src/components/common/Avatar';
+import { getAgent } from '@/src/services/atproto/client';
 import {
   fetchFeedGeneratorsMeta,
   getSavedFeedPrefs,
@@ -24,6 +25,7 @@ import {
   saveAndPinFeed,
   searchPopularFeeds,
 } from '@/src/services/atproto/feeds';
+import { fetchActorLists } from '@/src/services/atproto/profile';
 import { useAuthStore } from '@/src/store/authStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 
@@ -40,10 +42,39 @@ export default function ManageFeedsScreen() {
     queryKey: ['manage-saved-feeds', did],
     queryFn: async () => {
       const prefs = await getSavedFeedPrefs();
-      const feedPrefs = prefs.filter((p) => p.type === 'feed' && p.value.startsWith('at://'));
-      const meta = await fetchFeedGeneratorsMeta(feedPrefs.map((p) => p.value));
+      const savedItems = prefs.filter(
+        (p) => (p.type === 'feed' || p.type === 'list') && p.value.startsWith('at://')
+      );
+      const feedUris = savedItems
+        .filter((p) => p.type === 'feed')
+        .map((p) => p.value);
+      const listUris = savedItems
+        .filter((p) => p.type === 'list')
+        .map((p) => p.value);
+
+      const [meta, myListsRes, ...listViews] = await Promise.all([
+        fetchFeedGeneratorsMeta(feedUris),
+        fetchActorLists({ actor: did }).catch(() => ({ lists: [] as AppBskyGraphDefs.ListView[] })),
+        ...listUris.map((uri) =>
+          getAgent()
+            .app.bsky.graph.getList({ list: uri, limit: 1 })
+            .then((res) => res.data.list)
+            .catch(() => null)
+        ),
+      ]);
+
       const metaMap = new Map(meta.map((m) => [m.uri, m]));
-      return { prefs, feedPrefs, metaMap };
+      const listMetaMap = new Map<string, AppBskyGraphDefs.ListView>();
+      for (const lv of listViews) {
+        if (lv) listMetaMap.set(lv.uri, lv);
+      }
+      return {
+        prefs,
+        savedItems,
+        metaMap,
+        listMetaMap,
+        myLists: myListsRes.lists ?? [],
+      };
     },
     enabled: Boolean(did),
   });
@@ -65,16 +96,16 @@ export default function ManageFeedsScreen() {
     const data = savedQuery.data;
     if (!data) return;
     const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= data.feedPrefs.length) return;
+    if (targetIdx < 0 || targetIdx >= data.savedItems.length) return;
 
-    const reorderedFeeds = [...data.feedPrefs];
-    const [moved] = reorderedFeeds.splice(index, 1);
-    reorderedFeeds.splice(targetIdx, 0, moved);
+    const reorderedItems = [...data.savedItems];
+    const [moved] = reorderedItems.splice(index, 1);
+    reorderedItems.splice(targetIdx, 0, moved);
 
     const others = data.prefs.filter(
-      (p) => !(p.type === 'feed' && p.value.startsWith('at://'))
+      (p) => !((p.type === 'feed' || p.type === 'list') && p.value.startsWith('at://'))
     );
-    const nextAll: AppBskyActorDefs.SavedFeed[] = [...others, ...reorderedFeeds];
+    const nextAll: AppBskyActorDefs.SavedFeed[] = [...others, ...reorderedItems];
 
     setBusyId(moved.id);
     try {
@@ -99,10 +130,10 @@ export default function ManageFeedsScreen() {
     }
   };
 
-  const handleAdd = async (uri: string) => {
+  const handleAdd = async (uri: string, type: 'feed' | 'list' = 'feed') => {
     setBusyId(uri);
     try {
-      await saveAndPinFeed(uri, 'feed');
+      await saveAndPinFeed(uri, type);
       await refreshFeeds();
     } catch (e) {
       Alert.alert('追加に失敗しました', e instanceof Error ? e.message : String(e));
@@ -111,7 +142,7 @@ export default function ManageFeedsScreen() {
     }
   };
 
-  const savedUris = new Set(savedQuery.data?.feedPrefs.map((p) => p.value) ?? []);
+  const savedUris = new Set(savedQuery.data?.savedItems.map((p) => p.value) ?? []);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.headerBg }]} edges={['top']}>
@@ -134,36 +165,48 @@ export default function ManageFeedsScreen() {
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled">
         <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
-          マイフィード（並び替え・削除）
+          マイフィード・リスト（並び替え・削除）
         </Text>
         <View style={[styles.card, { backgroundColor: palette.surface }]}>
           {savedQuery.isLoading ? (
             <View style={styles.center}>
               <ActivityIndicator color={palette.accent} />
             </View>
-          ) : (savedQuery.data?.feedPrefs.length ?? 0) === 0 ? (
+          ) : (savedQuery.data?.savedItems.length ?? 0) === 0 ? (
             <View style={styles.center}>
               <Text style={{ color: palette.textMuted, fontSize: 13.5 }}>
-                保存されたカスタムフィードはありません
+                保存されたフィードやリストはありません
               </Text>
             </View>
           ) : (
-            savedQuery.data?.feedPrefs.map((item, idx) => {
-              const gen = savedQuery.data?.metaMap.get(item.value);
-              const total = savedQuery.data?.feedPrefs.length ?? 0;
+            savedQuery.data?.savedItems.map((item, idx) => {
+              const isList = item.type === 'list';
+              const gen = isList ? undefined : savedQuery.data?.metaMap.get(item.value);
+              const listView = isList ? savedQuery.data?.listMetaMap.get(item.value) : undefined;
+              const total = savedQuery.data?.savedItems.length ?? 0;
+              const title = isList
+                ? listView?.name || 'リスト'
+                : gen?.displayName || 'カスタムフィード';
+              const sub = isList
+                ? listView?.creator?.handle
+                  ? `リスト · @${listView.creator.handle}`
+                  : 'リスト'
+                : gen?.creator.handle
+                  ? `by @${gen.creator.handle}`
+                  : item.value;
               return (
                 <React.Fragment key={item.id}>
                   {idx > 0 && (
                     <View style={[styles.divider, { backgroundColor: palette.separator }]} />
                   )}
                   <View style={styles.row}>
-                    <Avatar uri={gen?.avatar} size={38} />
+                    <Avatar uri={isList ? listView?.avatar : gen?.avatar} size={38} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.textPrimary }]}>
-                        {gen?.displayName || 'カスタムフィード'}
+                        {title}
                       </Text>
                       <Text numberOfLines={1} style={{ color: palette.textSecondary, fontSize: 12 }}>
-                        {gen?.creator.handle ? `by @${gen.creator.handle}` : item.value}
+                        {sub}
                       </Text>
                     </View>
                     <View style={styles.reorderGroup}>
@@ -195,6 +238,59 @@ export default function ManageFeedsScreen() {
             })
           )}
         </View>
+
+        {(savedQuery.data?.myLists.length ?? 0) > 0 && (
+          <>
+            <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
+              マイリストを追加
+            </Text>
+            <View style={[styles.card, { backgroundColor: palette.surface }]}>
+              {savedQuery.data!.myLists.map((list, idx) => {
+                const isAdded = savedUris.has(list.uri);
+                return (
+                  <React.Fragment key={list.uri}>
+                    {idx > 0 && (
+                      <View style={[styles.divider, { backgroundColor: palette.separator }]} />
+                    )}
+                    <View style={styles.row}>
+                      <Avatar uri={list.avatar} size={38} />
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.textPrimary }]}>
+                          {list.name}
+                        </Text>
+                        <Text numberOfLines={1} style={{ color: palette.textSecondary, fontSize: 12 }}>
+                          メンバー {list.listItemCount ?? 0}人
+                        </Text>
+                      </View>
+                      <Pressable
+                        disabled={isAdded || busyId === list.uri}
+                        onPress={() => void handleAdd(list.uri, 'list')}
+                        style={[
+                          styles.addPill,
+                          {
+                            backgroundColor: isAdded ? palette.surfaceSecondary : palette.accent,
+                          },
+                        ]}>
+                        {busyId === list.uri ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text
+                            style={{
+                              color: isAdded ? palette.textMuted : '#FFFFFF',
+                              fontSize: 12.5,
+                              fontWeight: '700',
+                            }}>
+                            {isAdded ? '追加済' : '追加'}
+                          </Text>
+                        )}
+                      </Pressable>
+                    </View>
+                  </React.Fragment>
+                );
+              })}
+            </View>
+          </>
+        )}
 
         <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
           おすすめ・フィードを検索

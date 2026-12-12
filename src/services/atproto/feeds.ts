@@ -79,6 +79,13 @@ export async function getSavedFeedRooms(
     );
 
     if (savedV2 && AppBskyActorDefs.isSavedFeedsPrefV2(savedV2)) {
+      const savedOrderMap = new Map<string, number>();
+      savedV2.items.forEach((item, idx) => {
+        if ((item.type === 'feed' || item.type === 'list') && item.value.startsWith('at://')) {
+          savedOrderMap.set(item.value, idx);
+        }
+      });
+
       const feedItems = savedV2.items.filter(
         (item) => item.type === 'feed' && item.value.startsWith('at://')
       );
@@ -132,7 +139,7 @@ export async function getSavedFeedRooms(
               isPinned: pinnedRoomIds.includes(roomId) || Boolean(item.pinned),
               feedUri: item.value,
               feedType: 'feed',
-              sortOrder: idx + 1,
+              sortOrder: (savedOrderMap.get(item.value) ?? idx) + 1,
             };
             return summary;
           })
@@ -209,7 +216,9 @@ export async function getSavedFeedRooms(
               isPinned: pinnedRoomIds.includes(roomId) || pinnedListSet.has(listUri),
               feedUri: listUri,
               feedType: 'list',
-              sortOrder: listOffset + idx,
+              sortOrder: savedOrderMap.has(listUri)
+                ? savedOrderMap.get(listUri)! + 1
+                : listOffset + idx + 1000,
             };
             return summary;
           } catch {
@@ -563,7 +572,7 @@ export async function deleteBlueskyPost(uri: string) {
 
 export async function fetchPostThread(uri: string) {
   const agent = getAgent();
-  const res = await agent.getPostThread({ uri, depth: 6, parentHeight: 4 });
+  const res = await agent.getPostThread({ uri, depth: 6, parentHeight: 80 });
   return res.data.thread;
 }
 
@@ -648,12 +657,14 @@ export async function searchPostsByHashtag(params: {
 
 export async function searchPostsByQuery(params: {
   q: string;
+  author?: string;
   cursor?: string;
   limit?: number;
 }): Promise<{ feed: AppBskyFeedDefs.FeedViewPost[]; cursor?: string }> {
   const agent = getAgent();
   const res = await agent.app.bsky.feed.searchPosts({
     q: params.q.trim(),
+    ...(params.author ? { author: params.author } : {}),
     sort: 'latest',
     cursor: params.cursor,
     limit: params.limit ?? 30,

@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
+import { ImeSafeTextInput } from '@/src/components/common/ImeSafeTextInput';
 import type { PendingMediaAttachment } from '@/src/services/atproto/feeds';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
@@ -40,6 +41,7 @@ interface ChatInputBarProps {
   allowMedia?: boolean;
   mediaAttachments?: PendingMediaAttachment[];
   onChangeMedia?: (media: PendingMediaAttachment[]) => void;
+  hasWallpaper?: boolean;
 }
 
 export function ChatInputBar({
@@ -57,8 +59,9 @@ export function ChatInputBar({
   allowMedia = false,
   mediaAttachments = [],
   onChangeMedia,
+  hasWallpaper = false,
 }: ChatInputBarProps) {
-  const { palette } = useAppTheme();
+  const { palette, isDark } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const addSavedDraft = usePreferencesStore((s) => s.addSavedDraft);
@@ -251,8 +254,16 @@ export function ChatInputBar({
       style={[
         styles.wrapper,
         {
-          backgroundColor: palette.headerBg,
-          borderTopColor: palette.separator,
+          backgroundColor: hasWallpaper
+            ? isDark
+              ? 'rgba(18, 22, 28, 0.72)'
+              : 'rgba(255, 255, 255, 0.72)'
+            : palette.headerBg,
+          borderTopColor: hasWallpaper
+            ? isDark
+              ? 'rgba(255, 255, 255, 0.14)'
+              : 'rgba(0, 0, 0, 0.08)'
+            : palette.separator,
           paddingBottom: keyboardVisible ? 0 : insets.bottom,
         },
       ]}>
@@ -361,14 +372,13 @@ export function ChatInputBar({
           </Pressable>
         )}
 
-        <TextInput
+        <ImeSafeTextInput
           ref={inputRef}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={palette.textMuted}
           multiline
-          maxLength={maxLength}
           style={[
             styles.input,
             {

@@ -45,11 +45,10 @@ import type { ChatMessageItem } from '@/src/types/domain';
 import { getDateKey } from '@/src/utils/date';
 
 export default function DmRoomScreen() {
-  const { palette } = useAppTheme();
+  const { palette, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const did = useAuthStore((s) => s.did) ?? '';
-  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
   const bluelinesConnection = useBluelinesStore((s) => s.connection);
   const bluelinesPresence = useBluelinesStore((s) => s.presence);
   const params = useLocalSearchParams<{
@@ -59,6 +58,9 @@ export default function DmRoomScreen() {
   }>();
   const convoId = params.convoId || '';
   const roomId = `dm:${convoId}`;
+  const chatBgImageUri = usePreferencesStore(
+    (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
+  );
   const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
   const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
   const setInputText = useCallback(
@@ -210,26 +212,41 @@ export default function DmRoomScreen() {
     }, 60);
   };
 
+  const headerBg = chatBgImageUri
+    ? isDark
+      ? 'rgba(12, 16, 22, 0.48)'
+      : 'rgba(0, 0, 0, 0.28)'
+    : palette.chatHeaderBg;
+  const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
+  const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
+
   return (
     <View style={[styles.safe, { backgroundColor: palette.chatBackground }]}>
+      {chatBgImageUri && (
+        <Image
+          source={{ uri: chatBgImageUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      )}
       <View
         style={[
           styles.header,
           {
             paddingTop: insets.top + 8,
-            backgroundColor: palette.chatHeaderBg,
+            backgroundColor: headerBg,
             borderBottomColor: 'rgba(255,255,255,0.14)',
           },
         ]}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
+          <Ionicons name="chevron-back" size={26} color={headerFg} />
         </Pressable>
 
         <View style={styles.titleCol}>
-          <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
+          <Text numberOfLines={1} style={[styles.headerTitle, { color: headerFg }]}>
             {headerTitle}
           </Text>
-          <Text style={[styles.headerSub, { color: palette.chatHeaderSubText }]}>
+          <Text style={[styles.headerSub, { color: headerSubFg }]}>
             チャット
           </Text>
         </View>
@@ -245,7 +262,7 @@ export default function DmRoomScreen() {
               <Ionicons
                 name="call-outline"
                 size={21}
-                color={anyPeerCallable ? palette.brandGreen : palette.chatHeaderText}
+                color={anyPeerCallable ? palette.brandGreen : headerFg}
               />
             </Pressable>
           )}
@@ -253,7 +270,7 @@ export default function DmRoomScreen() {
             onPress={() => setSearchOpen((v) => !v)}
             hitSlop={10}
             style={styles.rightBtn}>
-            <Ionicons name="search" size={21} color={palette.chatHeaderText} />
+            <Ionicons name="search" size={21} color={headerFg} />
           </Pressable>
           <Pressable
             onPress={() =>
@@ -264,13 +281,13 @@ export default function DmRoomScreen() {
             }
             hitSlop={10}
             style={styles.rightBtn}>
-            <Ionicons name="information-circle-outline" size={22} color={palette.chatHeaderText} />
+            <Ionicons name="information-circle-outline" size={22} color={headerFg} />
           </Pressable>
           <Pressable
             onPress={() => setRoomMenuOpen(true)}
             hitSlop={10}
             style={styles.rightBtn}>
-            <Ionicons name="menu" size={23} color={palette.chatHeaderText} />
+            <Ionicons name="menu" size={23} color={headerFg} />
           </Pressable>
         </View>
       </View>
@@ -288,16 +305,9 @@ export default function DmRoomScreen() {
       )}
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: palette.chatBackground }}
+        style={{ flex: 1, backgroundColor: chatBgImageUri ? 'transparent' : palette.chatBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.chatArea}>
-          {chatBgImageUri && (
-            <Image
-              source={{ uri: chatBgImageUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
-          )}
 
           {isLoading ? (
             <View style={styles.center}>
@@ -394,7 +404,14 @@ export default function DmRoomScreen() {
               onPress={() =>
                 flatListRef.current?.scrollToOffset({ offset: 0, animated: true })
               }
-              style={styles.scrollLatestBtn}>
+              style={[
+                styles.scrollLatestBtn,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.separator,
+                  borderWidth: StyleSheet.hairlineWidth,
+                },
+              ]}>
               <Ionicons name="arrow-down" size={20} color={palette.textPrimary} />
             </Pressable>
           )}
@@ -409,6 +426,7 @@ export default function DmRoomScreen() {
           placeholder="メッセージを入力"
           replyTarget={replyTarget}
           onClearReply={() => setReplyTarget(null)}
+          hasWallpaper={Boolean(chatBgImageUri)}
         />
       </KeyboardAvoidingView>
 
@@ -418,6 +436,7 @@ export default function DmRoomScreen() {
         filter={contentFilter}
         onChangeFilter={setContentFilter}
         showContentFilters={false}
+        roomId={roomId}
       />
 
       <MediaViewerModal
@@ -497,7 +516,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',

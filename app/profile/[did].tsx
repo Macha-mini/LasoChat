@@ -26,7 +26,10 @@ import {
   MediaViewerModal,
   type MediaViewerPayload,
 } from '@/src/components/common/MediaViewerModal';
+import { openInAppBrowser, RichTextView } from '@/src/components/common/RichTextView';
+import { AddToListModal } from '@/src/components/profile/AddToListModal';
 import { EditProfileModal } from '@/src/components/profile/EditProfileModal';
+import { ProfileSearchModal } from '@/src/components/profile/ProfileSearchModal';
 import { TimelinePostCard } from '@/src/components/timeline/TimelinePostCard';
 import { getOrCreateDirectConvo } from '@/src/services/atproto/chat';
 import {
@@ -91,6 +94,8 @@ export default function UserProfileScreen() {
   const [followLoading, setFollowLoading] = useState(false);
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [addToListOpen, setAddToListOpen] = useState(false);
   const tabScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const profileQuery = useQuery({
@@ -246,12 +251,23 @@ export default function UserProfileScreen() {
       style?: 'cancel' | 'destructive';
     }[] = [
       {
-        text: 'DMを送る',
-        onPress: () => void handleStartDm(),
+        text: '投稿を検索',
+        onPress: () => setSearchModalOpen(true),
+      },
+      {
+        text: 'リストに追加 / 削除',
+        onPress: () => setAddToListOpen(true),
       },
     ];
 
-    if (isFollowing) {
+    if (!isSelf) {
+      options.push({
+        text: 'DMを送る',
+        onPress: () => void handleStartDm(),
+      });
+    }
+
+    if (!isSelf && isFollowing) {
       options.push({
         text: 'フォローを解除する',
         style: 'destructive',
@@ -285,80 +301,82 @@ export default function UserProfileScreen() {
       });
     }
 
-    const isMuted = Boolean(profile.viewer?.muted);
-    options.push({
-      text: isMuted ? 'ミュートを解除する' : 'ミュートする',
-      onPress: async () => {
-        try {
-          if (isMuted) {
-            await unmuteActor(profile.did);
-          } else {
-            await muteActor(profile.did);
+    if (!isSelf) {
+      const isMuted = Boolean(profile.viewer?.muted);
+      options.push({
+        text: isMuted ? 'ミュートを解除する' : 'ミュートする',
+        onPress: async () => {
+          try {
+            if (isMuted) {
+              await unmuteActor(profile.did);
+            } else {
+              await muteActor(profile.did);
+            }
+            await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
+            Alert.alert(
+              isMuted ? 'ミュート解除' : 'ミュートしました',
+              isMuted ? 'ミュートを解除しました。' : 'このユーザーの投稿を非表示にしました。'
+            );
+          } catch (e) {
+            Alert.alert('エラー', e instanceof Error ? e.message : String(e));
           }
-          await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
-          Alert.alert(
-            isMuted ? 'ミュート解除' : 'ミュートしました',
-            isMuted ? 'ミュートを解除しました。' : 'このユーザーの投稿を非表示にしました。'
-          );
-        } catch (e) {
-          Alert.alert('エラー', e instanceof Error ? e.message : String(e));
-        }
-      },
-    });
+        },
+      });
 
-    const blockingUri = profile.viewer?.blocking;
-    options.push({
-      text: blockingUri ? 'ブロックを解除する' : 'ブロックする',
-      style: blockingUri ? undefined : 'destructive',
-      onPress: () => {
-        Alert.alert(
-          blockingUri ? 'ブロック解除' : 'ユーザーをブロック',
-          blockingUri
-            ? `${profile.displayName || '@' + profile.handle} のブロックを解除しますか？`
-            : `${profile.displayName || '@' + profile.handle} をブロックしますか？`,
-          [
-            { text: 'キャンセル', style: 'cancel' },
-            {
-              text: blockingUri ? '解除する' : 'ブロックする',
-              style: blockingUri ? undefined : 'destructive',
+      const blockingUri = profile.viewer?.blocking;
+      options.push({
+        text: blockingUri ? 'ブロックを解除する' : 'ブロックする',
+        style: blockingUri ? undefined : 'destructive',
+        onPress: () => {
+          Alert.alert(
+            blockingUri ? 'ブロック解除' : 'ユーザーをブロック',
+            blockingUri
+              ? `${profile.displayName || '@' + profile.handle} のブロックを解除しますか？`
+              : `${profile.displayName || '@' + profile.handle} をブロックしますか？`,
+            [
+              { text: 'キャンセル', style: 'cancel' },
+              {
+                text: blockingUri ? '解除する' : 'ブロックする',
+                style: blockingUri ? undefined : 'destructive',
+                onPress: async () => {
+                  try {
+                    if (blockingUri) {
+                      await unblockActor(blockingUri);
+                    } else {
+                      await blockActor(profile.did);
+                    }
+                    await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
+                  } catch (e) {
+                    Alert.alert('エラー', e instanceof Error ? e.message : String(e));
+                  }
+                },
+              },
+            ]
+          );
+        },
+      });
+
+      options.push({
+        text: 'このユーザーを通報する',
+        style: 'destructive',
+        onPress: () => {
+          Alert.alert('通報理由を選択', undefined, [
+            ...REPORT_REASON_OPTIONS.map((opt) => ({
+              text: opt.label,
               onPress: async () => {
                 try {
-                  if (blockingUri) {
-                    await unblockActor(blockingUri);
-                  } else {
-                    await blockActor(profile.did);
-                  }
-                  await queryClient.invalidateQueries({ queryKey: ['user-profile', actor] });
+                  await reportActor({ did: profile.did, reasonType: opt.reasonType });
+                  Alert.alert('通報しました', 'ご報告ありがとうございます。');
                 } catch (e) {
-                  Alert.alert('エラー', e instanceof Error ? e.message : String(e));
+                  Alert.alert('通報に失敗しました', e instanceof Error ? e.message : String(e));
                 }
               },
-            },
-          ]
-        );
-      },
-    });
-
-    options.push({
-      text: 'このユーザーを通報する',
-      style: 'destructive',
-      onPress: () => {
-        Alert.alert('通報理由を選択', undefined, [
-          ...REPORT_REASON_OPTIONS.map((opt) => ({
-            text: opt.label,
-            onPress: async () => {
-              try {
-                await reportActor({ did: profile.did, reasonType: opt.reasonType });
-                Alert.alert('通報しました', 'ご報告ありがとうございます。');
-              } catch (e) {
-                Alert.alert('通報に失敗しました', e instanceof Error ? e.message : String(e));
-              }
-            },
-          })),
-          { text: 'キャンセル', style: 'cancel' },
-        ]);
-      },
-    });
+            })),
+            { text: 'キャンセル', style: 'cancel' },
+          ]);
+        },
+      });
+    }
 
     options.push({ text: 'キャンセル', style: 'cancel' });
     Alert.alert(profile.displayName || `@${profile.handle}`, undefined, options);
@@ -427,9 +445,20 @@ export default function UserProfileScreen() {
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={26} color={palette.textPrimary} />
         </Pressable>
-        <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.textPrimary }]}>
+        <Text
+          numberOfLines={1}
+          style={[styles.headerTitle, { color: palette.textPrimary, flex: 1 }]}>
           {profile?.displayName || profile?.handle || 'プロフィール'}
         </Text>
+        {profile && (
+          <Pressable
+            accessibilityLabel="投稿を検索"
+            onPress={() => setSearchModalOpen(true)}
+            hitSlop={10}
+            style={{ padding: 4 }}>
+            <Ionicons name="search-outline" size={22} color={palette.textPrimary} />
+          </Pressable>
+        )}
       </View>
 
       {profileQuery.isLoading ? (
@@ -528,6 +557,19 @@ export default function UserProfileScreen() {
                                 ]}>
                                 プロフィールを編集
                               </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityLabel="プロフィールメニュー"
+                              onPress={handleProfileMoreMenu}
+                              style={[
+                                styles.dmBtn,
+                                { borderColor: palette.separator },
+                              ]}>
+                              <Ionicons
+                                name="ellipsis-horizontal"
+                                size={18}
+                                color={palette.textPrimary}
+                              />
                             </Pressable>
                           </View>
                         ) : (
@@ -630,17 +672,32 @@ export default function UserProfileScreen() {
                                 </Pressable>
                               </>
                             ) : (
-                              <Pressable
-                                onPress={() => void handleFollow()}
-                                disabled={followLoading}
-                                style={[
-                                  styles.followBtn,
-                                  { backgroundColor: palette.accent },
-                                ]}>
-                                <Text style={[styles.followText, { color: '#FFFFFF' }]}>
-                                  {followLoading ? '...' : '＋ フォローする'}
-                                </Text>
-                              </Pressable>
+                              <>
+                                <Pressable
+                                  onPress={() => void handleFollow()}
+                                  disabled={followLoading}
+                                  style={[
+                                    styles.followBtn,
+                                    { backgroundColor: palette.accent },
+                                  ]}>
+                                  <Text style={[styles.followText, { color: '#FFFFFF' }]}>
+                                    {followLoading ? '...' : '＋ フォローする'}
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityLabel="プロフィールメニュー"
+                                  onPress={handleProfileMoreMenu}
+                                  style={[
+                                    styles.dmBtn,
+                                    { borderColor: palette.separator },
+                                  ]}>
+                                  <Ionicons
+                                    name="ellipsis-horizontal"
+                                    size={18}
+                                    color={palette.textPrimary}
+                                  />
+                                </Pressable>
+                              </>
                             )}
                           </View>
                         )}
@@ -655,9 +712,84 @@ export default function UserProfileScreen() {
                       </Text>
 
                       {Boolean(profile.description) && (
-                        <Text style={[styles.bio, { color: palette.textPrimary }]}>
-                          {profile.description}
-                        </Text>
+                        <RichTextView
+                          text={profile.description!}
+                          autoDetectFacets
+                          selectable
+                          style={[styles.bio, { color: palette.textPrimary }]}
+                          onPressMention={(actorParam) =>
+                            router.push({
+                              pathname: '/profile/[did]',
+                              params: { did: encodeURIComponent(actorParam) },
+                            })
+                          }
+                          onPressTag={(tag) =>
+                            router.push({
+                              pathname: '/room/hashtag/[tag]',
+                              params: { tag: encodeURIComponent(tag) },
+                            })
+                          }
+                        />
+                      )}
+
+                      {((profile.links && profile.links.length > 0) ||
+                        Boolean(profile.website)) && (
+                        <View style={styles.profileLinksWrap}>
+                          {(profile.links && profile.links.length > 0
+                            ? profile.links
+                            : profile.website
+                              ? [{ uri: 'legacy-website', url: profile.website, title: undefined, icon: undefined }]
+                              : []
+                          ).map((linkItem) => {
+                            let fallbackLabel = linkItem.url;
+                            try {
+                              fallbackLabel = new URL(linkItem.url).hostname.replace(/^www\./, '');
+                            } catch {
+                              // keep raw url
+                            }
+                            const label = linkItem.title?.trim() || fallbackLabel;
+                            return (
+                              <Pressable
+                                key={linkItem.uri || linkItem.url}
+                                onPress={() => openInAppBrowser(linkItem.url)}
+                                onLongPress={() =>
+                                  Alert.alert(label, linkItem.url, [
+                                    {
+                                      text: 'ブラウザで開く',
+                                      onPress: () => openInAppBrowser(linkItem.url),
+                                    },
+                                    { text: '閉じる', style: 'cancel' },
+                                  ])
+                                }
+                                style={[
+                                  styles.profileLinkPill,
+                                  {
+                                    backgroundColor: palette.surfaceSecondary,
+                                    borderColor: palette.separator,
+                                  },
+                                ]}>
+                                {linkItem.icon ? (
+                                  <Image
+                                    source={{ uri: linkItem.icon }}
+                                    style={styles.profileLinkIcon}
+                                    contentFit="cover"
+                                  />
+                                ) : (
+                                  <Ionicons
+                                    name="link-outline"
+                                    size={14}
+                                    color={palette.brandBlue}
+                                  />
+                                )}
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.profileLinkText, { color: palette.brandBlue }]}>
+                                  {label}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
                       )}
 
                       <View style={styles.statsRow}>
@@ -923,9 +1055,28 @@ export default function UserProfileScreen() {
         onClose={() => setViewerMedia(null)}
       />
 
+      {profile && (
+        <>
+          <ProfileSearchModal
+            visible={searchModalOpen}
+            onClose={() => setSearchModalOpen(false)}
+            authorDid={profile.did}
+            authorHandle={profile.handle}
+            authorDisplayName={profile.displayName}
+            selfDid={selfDid}
+          />
+          <AddToListModal
+            visible={addToListOpen}
+            onClose={() => setAddToListOpen(false)}
+            targetDid={profile.did}
+            targetLabel={profile.displayName || `@${profile.handle}`}
+          />
+        </>
+      )}
+
       {profile && isSelf && (
         <EditProfileModal
-          key={`${profile.did}-${profile.displayName ?? ''}-${profile.description ?? ''}-${profile.pronouns ?? ''}-${profile.avatar ?? ''}-${profile.banner ?? ''}`}
+          key={`${profile.did}-${profile.displayName ?? ''}-${profile.description ?? ''}-${profile.pronouns ?? ''}-${profile.avatar ?? ''}-${profile.banner ?? ''}-${(profile.links ?? []).map((l) => l.cid).join(',')}`}
           visible={editOpen}
           onClose={() => setEditOpen(false)}
           onSaved={async () => {
@@ -940,6 +1091,12 @@ export default function UserProfileScreen() {
             pronouns: profile.pronouns,
             avatar: profile.avatar,
             banner: profile.banner,
+            links: profile.links?.map((l) => ({
+              uri: l.uri,
+              cid: l.cid,
+              url: l.url,
+              title: l.title,
+            })),
           }}
         />
       )}
@@ -1023,6 +1180,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 10,
+  },
+  profileLinksWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  profileLinkPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: '100%',
+  },
+  profileLinkIcon: {
+    width: 14,
+    height: 14,
+    borderRadius: 3,
+  },
+  profileLinkText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   statsRow: {
     flexDirection: 'row',

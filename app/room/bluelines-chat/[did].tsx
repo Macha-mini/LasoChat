@@ -35,14 +35,16 @@ import type { ChatMessageItem } from '@/src/types/domain';
 import { getDateKey } from '@/src/utils/date';
 
 export default function BluelinesChatRoomScreen() {
-  const { palette } = useAppTheme();
+  const { palette, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ did: string; title?: string }>();
   const peerDid = decodeURIComponent(params.did || '');
   const roomId = `spaces:${peerDid}`;
 
-  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
+  const chatBgImageUri = usePreferencesStore(
+    (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
+  );
   const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
   const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
   const profiles = useBluelinesStore((s) => s.profiles);
@@ -143,29 +145,44 @@ export default function BluelinesChatRoomScreen() {
     ]);
   };
 
+  const headerBg = chatBgImageUri
+    ? isDark
+      ? 'rgba(12, 16, 22, 0.48)'
+      : 'rgba(0, 0, 0, 0.28)'
+    : palette.chatHeaderBg;
+  const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
+  const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
+
   return (
     <View style={[styles.safe, { backgroundColor: palette.chatBackground }]}>
+      {chatBgImageUri && (
+        <Image
+          source={{ uri: chatBgImageUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      )}
       <View
         style={[
           styles.header,
           {
             paddingTop: insets.top + 8,
-            backgroundColor: palette.chatHeaderBg,
+            backgroundColor: headerBg,
             borderBottomColor: 'rgba(255,255,255,0.14)',
           },
         ]}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
+          <Ionicons name="chevron-back" size={26} color={headerFg} />
         </Pressable>
 
         <View style={styles.titleCol}>
-          <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
+          <Text numberOfLines={1} style={[styles.headerTitle, { color: headerFg }]}>
             {headerTitle}
           </Text>
           <Text
             style={[
               styles.headerSub,
-              { color: isPeerTyping ? palette.brandGreen : palette.chatHeaderSubText },
+              { color: isPeerTyping ? palette.brandGreen : headerSubFg },
             ]}>
             {isPeerTyping ? '入力中…' : 'Bluelines Spaces チャット'}
           </Text>
@@ -184,11 +201,11 @@ export default function BluelinesChatRoomScreen() {
             <Ionicons
               name="call-outline"
               size={22}
-              color={isOnline ? palette.brandGreen : palette.chatHeaderText}
+              color={isOnline ? palette.brandGreen : headerFg}
             />
           </Pressable>
           <Pressable onPress={handleMenu} hitSlop={10} style={styles.rightBtn}>
-            <Ionicons name="ellipsis-horizontal" size={22} color={palette.chatHeaderText} />
+            <Ionicons name="ellipsis-horizontal" size={22} color={headerFg} />
           </Pressable>
         </View>
       </View>
@@ -203,16 +220,9 @@ export default function BluelinesChatRoomScreen() {
       )}
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: palette.chatBackground }}
+        style={{ flex: 1, backgroundColor: chatBgImageUri ? 'transparent' : palette.chatBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.chatArea}>
-          {chatBgImageUri && (
-            <Image
-              source={{ uri: chatBgImageUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
-          )}
 
           {isLoading ? (
             <View style={styles.center}>
@@ -289,6 +299,7 @@ export default function BluelinesChatRoomScreen() {
               ? 'Spaces メッセージを入力'
               : 'Spaces チャット権限が必要です'
           }
+          hasWallpaper={Boolean(chatBgImageUri)}
         />
       </KeyboardAvoidingView>
 

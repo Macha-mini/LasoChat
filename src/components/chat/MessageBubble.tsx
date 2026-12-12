@@ -55,10 +55,42 @@ export function MessageBubble({
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [heartScale] = useState(() => new Animated.Value(0.4));
   const [heartOpacity] = useState(() => new Animated.Value(0));
+  const [heartTranslateY] = useState(() => new Animated.Value(0));
+  const [heartAction, setHeartAction] = useState<'like' | 'unlike'>('like');
 
-  const triggerHeartAnimation = () => {
+  const triggerHeartAnimation = (isUnliking: boolean) => {
+    setHeartAction(isUnliking ? 'unlike' : 'like');
+
+    if (isUnliking) {
+      heartScale.setValue(1.15);
+      heartOpacity.setValue(1);
+      heartTranslateY.setValue(0);
+      Animated.parallel([
+        Animated.timing(heartScale, {
+          toValue: 0.5,
+          duration: 360,
+          useNativeDriver: true,
+        }),
+        Animated.timing(heartTranslateY, {
+          toValue: 16,
+          duration: 360,
+          useNativeDriver: true,
+        }),
+        Animated.sequence([
+          Animated.delay(140),
+          Animated.timing(heartOpacity, {
+            toValue: 0,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start();
+      return;
+    }
+
     heartScale.setValue(0.4);
     heartOpacity.setValue(0);
+    heartTranslateY.setValue(0);
     Animated.parallel([
       Animated.sequence([
         Animated.spring(heartScale, {
@@ -101,8 +133,13 @@ export function MessageBubble({
         singleTapTimerRef.current = null;
       }
       lastTapRef.current = 0;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      triggerHeartAnimation();
+      const isUnliking = Boolean(message.viewerLikeUri);
+      void Haptics.impactAsync(
+        isUnliking
+          ? Haptics.ImpactFeedbackStyle.Soft
+          : Haptics.ImpactFeedbackStyle.Light
+      );
+      triggerHeartAnimation(isUnliking);
       onDoubleTapLike(message);
       return;
     }
@@ -275,10 +312,17 @@ export function MessageBubble({
                       styles.heartOverlay,
                       {
                         opacity: heartOpacity,
-                        transform: [{ scale: heartScale }],
+                        transform: [
+                          { scale: heartScale },
+                          { translateY: heartTranslateY },
+                        ],
                       },
                     ]}>
-                    <Ionicons name="heart" size={44} color="#EF4444" />
+                    <Ionicons
+                      name={heartAction === 'unlike' ? 'heart-dislike' : 'heart'}
+                      size={44}
+                      color={heartAction === 'unlike' ? '#9CA3AF' : '#EF4444'}
+                    />
                   </Animated.View>
                 )}
               </Pressable>

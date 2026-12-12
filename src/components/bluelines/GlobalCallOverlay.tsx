@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { openInAppBrowser } from '@/src/components/common/RichTextView';
 import {
   acceptConsentAndReconnect,
   getBluelinesClient,
@@ -99,8 +100,21 @@ export function GlobalCallOverlay() {
               bluelines.stream 試験運用への同意
             </Text>
             <Text style={[styles.consentBody, { color: palette.textSecondary }]}>
-              Bluelines 音声通話機能を利用するには、試験運用中の通話品質・接続ログ等の記録（音声内容は保存されません）への同意が必要です。
+              Bluelines 音声通話機能を利用するには、bluelines.stream の試験運用規約（通話品質・接続ログ等の記録。音声内容は保存されません）への同意が必要です。
             </Text>
+            <View style={styles.consentLinksRow}>
+              <Pressable onPress={() => openInAppBrowser('https://bluelines.stream/terms')} hitSlop={6}>
+                <Text style={[styles.consentLink, { color: palette.accent }]}>
+                  bluelines.stream 利用規約
+                </Text>
+              </Pressable>
+              <Text style={{ color: palette.textMuted }}>·</Text>
+              <Pressable onPress={() => openInAppBrowser('https://bluelines.stream/privacy')} hitSlop={6}>
+                <Text style={[styles.consentLink, { color: palette.accent }]}>
+                  プライバシーポリシー
+                </Text>
+              </Pressable>
+            </View>
             <View style={styles.consentActions}>
               <Pressable
                 onPress={() => setConsentRequiredVersion(null)}
@@ -175,6 +189,16 @@ const styles = StyleSheet.create({
   consentBody: {
     fontSize: 13.5,
     lineHeight: 20,
+  },
+  consentLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  consentLink: {
+    fontSize: 13,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   consentActions: {
     flexDirection: 'row',

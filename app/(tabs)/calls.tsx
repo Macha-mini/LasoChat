@@ -20,9 +20,11 @@ import { GroupCallModal } from '@/src/components/bluelines/GroupCallModal';
 import { SelfStatusCard } from '@/src/components/bluelines/SelfStatusCard';
 import { StatusBadge } from '@/src/components/bluelines/StatusBadge';
 import { Avatar } from '@/src/components/common/Avatar';
+import { openInAppBrowser } from '@/src/components/common/RichTextView';
 import { getAgent } from '@/src/services/atproto/client';
 import { fetchFollows } from '@/src/services/atproto/profile';
 import {
+  acceptBluelinesTermsAndConnect,
   getBluelinesClient,
   placeBluelinesCall,
   placeSavedGroupCall,
@@ -52,6 +54,8 @@ export default function CallsScreen() {
   const did = useAuthStore((s) => s.did) ?? '';
   const presenceFilter = usePreferencesStore((s) => s.presenceFilter);
   const bluelinesEnabled = usePreferencesStore((s) => s.bluelinesEnabled);
+  const bluelinesChoiceMade = usePreferencesStore((s) => s.bluelinesChoiceMade);
+  const bluelinesTermsAccepted = usePreferencesStore((s) => s.bluelinesTermsAccepted);
 
   const polyfillStatus = useBluelinesStore((s) => s.polyfillStatus);
   const connection = useBluelinesStore((s) => s.connection);
@@ -236,6 +240,51 @@ export default function CallsScreen() {
             <Text style={[styles.noticeBody, { color: palette.textSecondary }]}>
               {polyfillStatus.reason}
             </Text>
+          </View>
+        ) : !bluelinesChoiceMade || !bluelinesTermsAccepted ? (
+          <View style={[styles.noticeCard, { backgroundColor: palette.surface }]}>
+            <Ionicons name="call-outline" size={38} color={palette.accent} />
+            <Text style={[styles.noticeTitle, { color: palette.textPrimary }]}>
+              {!bluelinesChoiceMade
+                ? 'bluelines.stream 規約への同意'
+                : 'bluelines.stream の規約に未同意です'}
+            </Text>
+            <Text style={[styles.noticeBody, { color: palette.textSecondary }]}>
+              Bluelines 通話（最大4人）・オンライン状態の共有・暗号化 Spaces チャットを利用するには、外部サービス bluelines.stream の利用規約およびプライバシーポリシーへの同意が必要です。同意しない場合も Bluesky のタイムラインや DM は通常通り使えます。
+            </Text>
+            <View style={styles.legalLinksRow}>
+              <Pressable
+                onPress={() => openInAppBrowser('https://bluelines.stream/terms')}
+                hitSlop={6}>
+                <Text style={[styles.legalLink, { color: palette.accent }]}>
+                  bluelines.stream 利用規約
+                </Text>
+              </Pressable>
+              <Text style={{ color: palette.textMuted }}>·</Text>
+              <Pressable
+                onPress={() => openInAppBrowser('https://bluelines.stream/privacy')}
+                hitSlop={6}>
+                <Text style={[styles.legalLink, { color: palette.accent }]}>
+                  プライバシーポリシー
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable
+              onPress={() => void acceptBluelinesTermsAndConnect(did)}
+              style={[styles.connectBtn, { backgroundColor: palette.accent }]}>
+              <Text style={styles.connectBtnText}>
+                bluelines.stream の規約に同意してオンにする
+              </Text>
+            </Pressable>
+            {!bluelinesChoiceMade && (
+              <Pressable
+                onPress={() => void setBluelinesConnectionEnabled(false, did)}
+                style={styles.declineBtn}>
+                <Text style={{ color: palette.textSecondary, fontSize: 13.5, fontWeight: '600' }}>
+                  今はオフのままにする
+                </Text>
+              </Pressable>
+            )}
           </View>
         ) : !bluelinesEnabled ? (
           <View style={[styles.noticeCard, { backgroundColor: palette.surface }]}>
@@ -587,6 +636,20 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  legalLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 2,
+  },
+  legalLink: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  declineBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
   banner: {
     flexDirection: 'row',

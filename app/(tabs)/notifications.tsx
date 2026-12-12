@@ -186,7 +186,18 @@ export default function NotificationsScreen() {
 
                 <View style={styles.contentCol}>
                   <View style={styles.topRow}>
-                    <Avatar uri={item.author.avatar} size={34} />
+                    <Pressable
+                      accessibilityLabel={`${item.author.displayName || item.author.handle}のプロフィールを開く`}
+                      hitSlop={8}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        router.push({
+                          pathname: '/profile/[did]',
+                          params: { did: item.author.did },
+                        });
+                      }}>
+                      <Avatar uri={item.author.avatar} size={34} />
+                    </Pressable>
                     <Text style={[styles.time, { color: palette.textMuted }]}>
                       {formatTalkListTime(item.indexedAt)}
                     </Text>

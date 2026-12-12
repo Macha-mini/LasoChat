@@ -135,12 +135,21 @@ export interface ProfileImageInput {
   mimeType?: string;
 }
 
+export interface ProfileLinkInput {
+  uri?: string;
+  cid?: string;
+  url: string;
+  title?: string;
+  unchanged?: boolean;
+}
+
 export async function updateMyProfile(params: {
   displayName?: string;
   description?: string;
   pronouns?: string;
   avatar?: ProfileImageInput | null;
   banner?: ProfileImageInput | null;
+  links?: ProfileLinkInput[];
 }): Promise<void> {
   const agent = getAgent();
 
@@ -164,6 +173,37 @@ export async function updateMyProfile(params: {
     uploadedBanner = uploaded.data.blob;
   }
 
+  let nextLinkRefs: { uri: string; cid: string }[] | undefined;
+  if (params.links !== undefined) {
+    const repo = agent.assertDid;
+    nextLinkRefs = [];
+    for (const item of params.links) {
+      const rawUrl = item.url.trim();
+      if (!rawUrl) continue;
+      const normalizedUrl = /^https?:\/\//i.test(rawUrl)
+        ? rawUrl
+        : `https://${rawUrl}`;
+      const trimmedTitle = item.title?.trim();
+
+      if (item.unchanged && item.uri && item.cid) {
+        nextLinkRefs.push({ uri: item.uri, cid: item.cid });
+      } else {
+        const created = await agent.com.atproto.repo.createRecord({
+          repo,
+          collection: 'app.bsky.actor.link',
+          record: {
+            $type: 'app.bsky.actor.link',
+            url: normalizedUrl,
+            ...(trimmedTitle ? { title: trimmedTitle } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        });
+        nextLinkRefs.push({ uri: created.data.uri, cid: created.data.cid });
+      }
+    }
+  }
+
+  const removedLinkUris: string[] = [];
   await agent.upsertProfile((existing) => {
     const next = { ...(existing ?? {}) };
 
@@ -191,9 +231,35 @@ export async function updateMyProfile(params: {
     } else if (uploadedBanner) {
       next.banner = uploadedBanner;
     }
+    if (nextLinkRefs !== undefined) {
+      const keptUris = new Set(nextLinkRefs.map((r) => r.uri));
+      for (const prevRef of existing?.links ?? []) {
+        if (prevRef?.uri && !keptUris.has(prevRef.uri)) {
+          removedLinkUris.push(prevRef.uri);
+        }
+      }
+      if (nextLinkRefs.length > 0) {
+        next.links = nextLinkRefs;
+      } else {
+        delete next.links;
+      }
+    }
 
     return next;
   });
+
+  if (removedLinkUris.length > 0 && agent.did) {
+    const repo = agent.did;
+    await Promise.allSettled(
+      removedLinkUris.map((uri) =>
+        agent.com.atproto.repo.deleteRecord({
+          repo,
+          collection: 'app.bsky.actor.link',
+          rkey: new AtUri(uri).rkey,
+        })
+      )
+    );
+  }
 }
 
 export async function createUserList(params: {
@@ -282,4 +348,12 @@ export async function removeListMember(listitemUri: string): Promise<void> {
   if (!repo) throw new Error('ログインが必要です');
   const rkey = new AtUri(listitemUri).rkey;
   await agent.app.bsky.graph.listitem.delete({ repo, rkey });
+}
+
+export async function fetchListsWithMembership(subjectDid: string) {
+  const res = await getAgent().app.bsky.graph.getListsWithMembership({
+    actor: subjectDid,
+    limit: 50,
+  });
+  return res.data.listsWithMembership;
 }

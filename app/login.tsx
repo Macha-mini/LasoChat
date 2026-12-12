@@ -262,6 +262,27 @@ export default function LoginScreen() {
                 <Text style={styles.loginBtnText}>ログイン</Text>
               )}
             </Pressable>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 12,
+                marginTop: 14,
+              }}>
+              <Pressable onPress={() => router.push('/legal?tab=terms')} hitSlop={6}>
+                <Text style={{ color: palette.accent, fontSize: 12.5, fontWeight: '600' }}>
+                  利用規約
+                </Text>
+              </Pressable>
+              <Text style={{ color: palette.textMuted }}>·</Text>
+              <Pressable onPress={() => router.push('/legal?tab=privacy')} hitSlop={6}>
+                <Text style={{ color: palette.accent, fontSize: 12.5, fontWeight: '600' }}>
+                  プライバシーポリシー
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

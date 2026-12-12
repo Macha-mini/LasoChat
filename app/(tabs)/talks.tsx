@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -36,6 +36,7 @@ export default function TalksScreen() {
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [debouncedAccountQuery, setDebouncedAccountQuery] = useState('');
+  const lastFocusRefetchRef = useRef(0);
 
   const trimmedQuery = searchQuery.trim();
 
@@ -59,8 +60,18 @@ export default function TalksScreen() {
     trimmedQuery.length >= 2 &&
     (debouncedAccountQuery !== trimmedQuery || accountSearchQuery.isFetching);
 
-  const { rooms, counts, isLoading, dmError, refetchAll } =
+  const { rooms, counts, isLoading, dmError, refetchAll, refetchIfStale } =
     useTalkRooms(activeTab, searchQuery);
+
+  useFocusEffect(
+    useCallback(() => {
+      const now = Date.now();
+      if (now - lastFocusRefetchRef.current >= 20_000) {
+        lastFocusRefetchRef.current = now;
+        void refetchIfStale();
+      }
+    }, [refetchIfStale])
+  );
 
   const handleOpenRoom = (room: TalkRoomSummary) => {
     if (room.kind === 'feed' && room.feedUri) {

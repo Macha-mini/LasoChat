@@ -44,14 +44,16 @@ import type { ChatMessageItem } from '@/src/types/domain';
 import { getDateKey } from '@/src/utils/date';
 
 export default function FeedRoomScreen() {
-  const { palette } = useAppTheme();
+  const { palette, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ uri: string; title?: string }>();
   const feedUri = decodeURIComponent(params.uri || 'following');
   const roomId = getFeedRoomId(feedUri);
   const roomTitle = params.title || (feedUri === 'following' ? 'フォロー中' : 'フィード');
-  const chatBgImageUri = usePreferencesStore((s) => s.chatBgImageUri);
+  const chatBgImageUri = usePreferencesStore(
+    (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
+  );
   const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
   const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
   const setInputText = useCallback(
@@ -185,27 +187,42 @@ export default function FeedRoomScreen() {
     }, 60);
   };
 
+  const headerBg = chatBgImageUri
+    ? isDark
+      ? 'rgba(12, 16, 22, 0.48)'
+      : 'rgba(0, 0, 0, 0.28)'
+    : palette.chatHeaderBg;
+  const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
+  const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
+
   return (
     <View style={[styles.safe, { backgroundColor: palette.chatBackground }]}>
+      {chatBgImageUri && (
+        <Image
+          source={{ uri: chatBgImageUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      )}
       {/* LINE-style Room Header */}
       <View
         style={[
           styles.header,
           {
             paddingTop: insets.top + 8,
-            backgroundColor: palette.chatHeaderBg,
+            backgroundColor: headerBg,
             borderBottomColor: 'rgba(255,255,255,0.14)',
           },
         ]}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
+          <Ionicons name="chevron-back" size={26} color={headerFg} />
         </Pressable>
 
         <View style={styles.titleCol}>
-          <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
+          <Text numberOfLines={1} style={[styles.headerTitle, { color: headerFg }]}>
             {roomTitle}
           </Text>
-          <Text style={[styles.headerSub, { color: palette.chatHeaderSubText }]}>
+          <Text style={[styles.headerSub, { color: headerSubFg }]}>
             {contentFilter === 'media'
               ? 'メディアのみ表示中'
               : contentFilter === 'links'
@@ -219,13 +236,13 @@ export default function FeedRoomScreen() {
             onPress={() => setSearchOpen((v) => !v)}
             hitSlop={10}
             style={styles.rightBtn}>
-            <Ionicons name="search" size={21} color={palette.chatHeaderText} />
+            <Ionicons name="search" size={21} color={headerFg} />
           </Pressable>
           <Pressable
             onPress={() => setRoomMenuOpen(true)}
             hitSlop={10}
             style={styles.rightBtn}>
-            <Ionicons name="menu" size={23} color={palette.chatHeaderText} />
+            <Ionicons name="menu" size={23} color={headerFg} />
           </Pressable>
         </View>
       </View>
@@ -243,16 +260,9 @@ export default function FeedRoomScreen() {
       )}
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: palette.chatBackground }}
+        style={{ flex: 1, backgroundColor: chatBgImageUri ? 'transparent' : palette.chatBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.chatArea}>
-          {chatBgImageUri && (
-            <Image
-              source={{ uri: chatBgImageUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
-          )}
 
           {isLoading ? (
             <View style={styles.center}>
@@ -344,7 +354,14 @@ export default function FeedRoomScreen() {
               onPress={() =>
                 flatListRef.current?.scrollToOffset({ offset: 0, animated: true })
               }
-              style={styles.scrollLatestBtn}>
+              style={[
+                styles.scrollLatestBtn,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.separator,
+                  borderWidth: StyleSheet.hairlineWidth,
+                },
+              ]}>
               <Ionicons name="arrow-down" size={20} color={palette.textPrimary} />
             </Pressable>
           )}
@@ -365,6 +382,7 @@ export default function FeedRoomScreen() {
           allowMedia
           mediaAttachments={mediaAttachments}
           onChangeMedia={setMediaAttachments}
+          hasWallpaper={Boolean(chatBgImageUri)}
         />
       </KeyboardAvoidingView>
 
@@ -374,6 +392,7 @@ export default function FeedRoomScreen() {
         filter={contentFilter}
         onChangeFilter={setContentFilter}
         feedUri={feedUri}
+        roomId={roomId}
       />
 
       <MediaViewerModal
@@ -462,7 +481,6 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',

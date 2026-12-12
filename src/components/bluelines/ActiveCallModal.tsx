@@ -142,16 +142,26 @@ export function ActiveCallModal({ call }: ActiveCallModalProps) {
       ? peerProfile?.displayName || peerProfile?.handle || call.peer
       : savedGroup?.name || 'グループ通話';
 
-  const canAdd = client?.canAddToCall() ?? false;
+  const activeParticipantCount =
+    call.kind === 'group'
+      ? 1 + call.participants.filter((p) => p.state !== 'left').length
+      : 2;
+  const canAdd =
+    (client?.canAddToCall() ?? false) && activeParticipantCount < 4;
   const addCandidates = presence.filter(
     (p) =>
       canCallPresence(p) &&
-      call.kind === 'group' &&
-      !call.members.includes(p.did)
+      (call.kind === 'group'
+        ? !call.members.includes(p.did)
+        : p.did !== call.peer)
   );
 
   const handleAddPerson = async (did: string) => {
     if (!client) return;
+    if (activeParticipantCount >= 4) {
+      Alert.alert('人数上限', '通話は自分を含めて最大4人までです。');
+      return;
+    }
     try {
       await client.addToCall(did);
       setAddModalOpen(false);

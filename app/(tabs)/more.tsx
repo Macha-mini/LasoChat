@@ -14,7 +14,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
+import { openInAppBrowser } from '@/src/components/common/RichTextView';
 import {
+  acceptBluelinesTermsAndConnect,
   forgetBluelinesDevice,
   reconnectBluelines,
   resetBluelinesDevice,
@@ -445,7 +447,27 @@ export default function MoreScreen() {
             </View>
             <Switch
               value={bluelinesEnabled}
-              onValueChange={(val) => void setBluelinesConnectionEnabled(val, did)}
+              onValueChange={(val) => {
+                if (val && !usePreferencesStore.getState().bluelinesTermsAccepted) {
+                  Alert.alert(
+                    'bluelines.stream 規約への同意',
+                    'Bluelines を利用するには bluelines.stream の利用規約・プライバシーポリシーへの同意が必要です。',
+                    [
+                      {
+                        text: '規約を確認',
+                        onPress: () => openInAppBrowser('https://bluelines.stream/terms'),
+                      },
+                      {
+                        text: '同意してオンにする',
+                        onPress: () => void acceptBluelinesTermsAndConnect(did),
+                      },
+                      { text: 'キャンセル', style: 'cancel' },
+                    ]
+                  );
+                  return;
+                }
+                void setBluelinesConnectionEnabled(val, did);
+              }}
               trackColor={{ false: palette.separator, true: palette.accent }}
             />
           </View>
@@ -530,6 +552,28 @@ export default function MoreScreen() {
               </Pressable>
             </>
           )}
+        </View>
+
+        {/* Legal */}
+        <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
+          法的情報・ポリシー
+        </Text>
+        <View style={[styles.card, { backgroundColor: palette.surface }]}>
+          <Pressable
+            onPress={() => router.push('/legal?tab=terms')}
+            style={styles.optionRow}>
+            <Text style={[styles.optionLabel, { color: palette.textPrimary }]}>利用規約</Text>
+            <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+          </Pressable>
+          <View style={[styles.divider, { backgroundColor: palette.separator }]} />
+          <Pressable
+            onPress={() => router.push('/legal?tab=privacy')}
+            style={styles.optionRow}>
+            <Text style={[styles.optionLabel, { color: palette.textPrimary }]}>
+              プライバシーポリシー
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+          </Pressable>
         </View>
 
         {/* Logout */}

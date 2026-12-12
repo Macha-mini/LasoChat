@@ -2,15 +2,17 @@
   "expo": {
     "name": "LasoChat",
     "slug": "Skyscraper_2",
-    "version": "0.0.1",
+    "version": "0.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "skyscraper2",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.haruki.skyscraper2",
+      "bundleIdentifier": "com.lasochat.client",
+      "buildNumber": "3",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSMicrophoneUsageDescription": "音声通話でマイクを使用します。",
         "UIBackgroundModes": [
           "audio"
@@ -18,7 +20,8 @@
       }
     },
     "android": {
-      "package": "com.haruki.skyscraper2",
+      "package": "com.lasochat.client",
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

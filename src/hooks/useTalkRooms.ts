@@ -43,17 +43,22 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
         usePreferencesStore.getState().feedLastSeenAt
       ),
     enabled: Boolean(did),
-    staleTime: 45_000,
+    staleTime: 20_000,
     gcTime: 1000 * 60 * 30,
     refetchInterval: isActive ? 60_000 : false,
+    retry: (failureCount, err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) return false;
+      return failureCount < 1;
+    },
     placeholderData: cachedFeedRooms.length > 0 ? cachedFeedRooms : undefined,
   });
 
   useEffect(() => {
-    if (feedQuery.data && feedQuery.data.length > 0) {
+    if (!feedQuery.isPlaceholderData && feedQuery.data && feedQuery.data.length > 0) {
       setCachedFeedRooms(feedQuery.data);
     }
-  }, [feedQuery.data, setCachedFeedRooms]);
+  }, [feedQuery.data, feedQuery.isPlaceholderData, setCachedFeedRooms]);
 
   const dmQuery = useQuery({
     queryKey: ['talk-dms', did],
@@ -62,10 +67,14 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
       return res.convos.map((c) => mapConvoToTalkRoomSummary(c, did, pinnedRoomIds));
     },
     enabled: Boolean(did),
-    staleTime: 15_000,
+    staleTime: 10_000,
     gcTime: 1000 * 60 * 30,
     refetchInterval: isActive ? 30_000 : false,
-    retry: 1,
+    retry: (failureCount, err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) return false;
+      return failureCount < 1;
+    },
   });
 
   const allRooms = useMemo<TalkRoomSummary[]>(() => {
@@ -156,6 +165,13 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
     ]);
   };
 
+  const refetchIfStale = async () => {
+    await Promise.all([
+      feedQuery.isStale ? feedQuery.refetch() : Promise.resolve(),
+      dmQuery.isStale ? dmQuery.refetch() : Promise.resolve(),
+    ]);
+  };
+
   return {
     rooms,
     allRooms,
@@ -165,5 +181,6 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
     isRefetching: feedQuery.isRefetching || dmQuery.isRefetching,
     dmError: dmQuery.error,
     refetchAll,
+    refetchIfStale,
   };
 }

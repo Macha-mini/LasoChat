@@ -31,7 +31,14 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
 .env*.local
+
+# build artifacts
+*.apk
+*.ipa
+*.keystore
 
 # typescript
 *.tsbuildinfo

@@ -8,8 +8,35 @@ type InCallManagerModule = {
   setForceSpeakerphoneOn?: (flag: boolean | null) => void;
 };
 
+type ExpoAudioPlayer = {
+  loop: boolean;
+  volume: number;
+  play: () => void;
+  pause: () => void;
+  remove?: () => void;
+};
+
+type ExpoAudioModule = {
+  setAudioModeAsync?: (opts: Record<string, unknown>) => Promise<void>;
+  createAudioPlayer?: (source: unknown) => ExpoAudioPlayer;
+};
+
+const BLUELINES_RINGTONE_SOURCE = require('@/assets/audio/bluelines-ringtone.mp3');
+
 let inCallStarted = false;
 let ringTimer: ReturnType<typeof setInterval> | null = null;
+let ringPlayer: ExpoAudioPlayer | null = null;
+let ringSessionToken = 0;
+
+function getExpoAudio(): ExpoAudioModule | null {
+  if (Platform.OS === 'web') return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-audio') as ExpoAudioModule;
+  } catch {
+    return null;
+  }
+}
 
 function getInCallManager(): InCallManagerModule | null {
   if (Platform.OS === 'web') return null;
@@ -30,24 +57,14 @@ function getInCallManager(): InCallManagerModule | null {
 }
 
 export async function startCallAudioSession(speakerOn = false): Promise<void> {
-  try {
-    if (Platform.OS !== 'web') {
-      // Ensure Expo Audio mode allows recording & playback during VoIP
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const expoAudio = require('expo-audio') as {
-        setAudioModeAsync?: (opts: Record<string, unknown>) => Promise<void>;
-      };
-      if (typeof expoAudio?.setAudioModeAsync === 'function') {
-        await expoAudio
-          .setAudioModeAsync({
-            allowsRecording: true,
-            playsInSilentMode: true,
-          })
-          .catch(() => undefined);
-      }
-    }
-  } catch {
-    // Ignore if expo-audio native module is unavailable
+  const expoAudio = getExpoAudio();
+  if (typeof expoAudio?.setAudioModeAsync === 'function') {
+    await expoAudio
+      .setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      })
+      .catch(() => undefined);
   }
 
   const manager = getInCallManager();
@@ -89,10 +106,39 @@ export function stopCallAudioSession(): void {
   }
 }
 
+async function startRingtonePlayback(token: number): Promise<void> {
+  const expoAudio = getExpoAudio();
+  if (!expoAudio || typeof expoAudio.createAudioPlayer !== 'function') return;
+
+  try {
+    if (typeof expoAudio.setAudioModeAsync === 'function') {
+      await expoAudio
+        .setAudioModeAsync({
+          playsInSilentMode: true,
+          allowsRecording: false,
+          shouldRouteThroughEarpiece: false,
+          interruptionMode: 'duckOthers',
+        })
+        .catch(() => undefined);
+    }
+
+    if (token !== ringSessionToken) return;
+
+    const player = expoAudio.createAudioPlayer(BLUELINES_RINGTONE_SOURCE);
+    player.loop = true;
+    player.volume = 1;
+    player.play();
+    ringPlayer = player;
+  } catch {
+    // Safe no-op if audio playback is unavailable
+  }
+}
+
 export function startIncomingRingFeedback(): void {
   stopRingFeedback();
   if (Platform.OS === 'web') return;
 
+  const token = ++ringSessionToken;
   const pulse = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
       () => undefined
@@ -100,12 +146,24 @@ export function startIncomingRingFeedback(): void {
   };
   pulse();
   ringTimer = setInterval(pulse, 1800);
+  void startRingtonePlayback(token);
 }
 
 export function stopRingFeedback(): void {
+  ringSessionToken += 1;
   if (ringTimer) {
     clearInterval(ringTimer);
     ringTimer = null;
+  }
+  if (ringPlayer) {
+    try {
+      ringPlayer.pause();
+      ringPlayer.remove?.();
+    } catch {
+      // Safe no-op
+    } finally {
+      ringPlayer = null;
+    }
   }
 }
 

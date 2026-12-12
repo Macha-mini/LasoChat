@@ -18,7 +18,9 @@ import {
   SafeAreaView,
 } from 'react-native-safe-area-context';
 
+import { openInAppBrowser } from '@/src/components/common/RichTextView';
 import {
+  acceptBluelinesTermsAndConnect,
   getBluelinesClient,
   reconnectBluelines,
   setBluelinesConnectionEnabled,
@@ -121,9 +123,28 @@ export function CallSettingsSheet({ visible, onClose }: CallSettingsSheetProps) 
               </View>
               <Switch
                 value={usePreferencesStore((s) => s.bluelinesEnabled)}
-                onValueChange={(val) =>
-                  void setBluelinesConnectionEnabled(val, useAuthStore.getState().did ?? undefined)
-                }
+                onValueChange={(val) => {
+                  const currentDid = useAuthStore.getState().did ?? undefined;
+                  if (val && !usePreferencesStore.getState().bluelinesTermsAccepted) {
+                    Alert.alert(
+                      'bluelines.stream 規約への同意',
+                      'Bluelines を利用するには bluelines.stream の利用規約・プライバシーポリシーへの同意が必要です。',
+                      [
+                        {
+                          text: '規約を確認',
+                          onPress: () => openInAppBrowser('https://bluelines.stream/terms'),
+                        },
+                        {
+                          text: '同意してオンにする',
+                          onPress: () => void acceptBluelinesTermsAndConnect(currentDid),
+                        },
+                        { text: 'キャンセル', style: 'cancel' },
+                      ]
+                    );
+                    return;
+                  }
+                  void setBluelinesConnectionEnabled(val, currentDid);
+                }}
                 trackColor={{ false: palette.separator, true: palette.accent }}
               />
             </View>

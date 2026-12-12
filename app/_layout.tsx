@@ -73,10 +73,11 @@ function RootNavigator({ ready }: { ready: boolean }) {
   useEffect(() => {
     if (!ready) return;
     const inLogin = segments[0] === 'login';
+    const inPublicRoute = inLogin || segments[0] === 'legal';
 
     if (status === 'unauthenticated') {
       initialRestoredRef.current = false;
-      if (!inLogin) {
+      if (!inPublicRoute) {
         router.replace('/login');
       }
       return;

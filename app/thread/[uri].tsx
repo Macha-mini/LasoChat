@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { AppBskyFeedDefs } from '@atproto/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
@@ -30,75 +29,13 @@ import {
   togglePostLike,
   togglePostRepost,
 } from '@/src/services/atproto/feeds';
+import {
+  buildThreadEntries,
+  type ThreadEntry,
+} from '@/src/services/atproto/threadUtils';
 import { useAuthStore } from '@/src/store/authStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 import type { ChatMessageItem } from '@/src/types/domain';
-
-interface ThreadNodeEntry {
-  item: AppBskyFeedDefs.FeedViewPost;
-  isFocus: boolean;
-  showThreadLineTop: boolean;
-  showThreadLineBottom: boolean;
-}
-
-function buildThreadEntries(node: unknown): ThreadNodeEntry[] {
-  const parents: AppBskyFeedDefs.FeedViewPost[] = [];
-  if (!AppBskyFeedDefs.isThreadViewPost(node)) return [];
-  const rootThread = node as AppBskyFeedDefs.ThreadViewPost;
-
-  let currParent = rootThread.parent;
-  while (currParent && AppBskyFeedDefs.isThreadViewPost(currParent)) {
-    const p = currParent as AppBskyFeedDefs.ThreadViewPost;
-    parents.unshift({ post: p.post });
-    currParent = p.parent;
-  }
-
-  const entries: ThreadNodeEntry[] = parents.map((item, idx) => ({
-    item,
-    isFocus: false,
-    showThreadLineTop: idx > 0,
-    showThreadLineBottom: true,
-  }));
-
-  entries.push({
-    item: { post: rootThread.post },
-    isFocus: true,
-    showThreadLineTop: parents.length > 0,
-    showThreadLineBottom: false,
-  });
-
-  if (rootThread.replies) {
-    for (const r of rootThread.replies) {
-      if (AppBskyFeedDefs.isThreadViewPost(r)) {
-        const replyNode = r as AppBskyFeedDefs.ThreadViewPost;
-        const firstChild =
-          replyNode.replies &&
-          replyNode.replies.length > 0 &&
-          AppBskyFeedDefs.isThreadViewPost(replyNode.replies[0])
-            ? (replyNode.replies[0] as AppBskyFeedDefs.ThreadViewPost)
-            : null;
-
-        entries.push({
-          item: { post: replyNode.post },
-          isFocus: false,
-          showThreadLineTop: false,
-          showThreadLineBottom: Boolean(firstChild),
-        });
-
-        if (firstChild) {
-          entries.push({
-            item: { post: firstChild.post },
-            isFocus: false,
-            showThreadLineTop: true,
-            showThreadLineBottom: false,
-          });
-        }
-      }
-    }
-  }
-
-  return entries;
-}
 
 export default function ThreadDetailScreen() {
   const { palette } = useAppTheme();
@@ -120,7 +57,10 @@ export default function ThreadDetailScreen() {
   });
 
   const entries = buildThreadEntries(threadQuery.data);
-  const focusEntry = entries.find((e) => e.isFocus);
+  const focusEntry = entries.find(
+    (e): e is Extract<ThreadEntry, { kind: 'post' }> =>
+      e.kind === 'post' && e.isFocus
+  );
 
   const handleQuickReply = async () => {
     if (!focusEntry) return;
@@ -214,87 +154,139 @@ export default function ThreadDetailScreen() {
                 </Text>
               </View>
             ) : (
-              entries.map((entry, idx) => (
-                <TimelinePostCard
-                  key={`${entry.item.post.uri}-${idx}`}
-                  item={entry.item}
-                  selfDid={did}
-                  isFocusPost={entry.isFocus}
-                  showThreadLineTop={entry.showThreadLineTop}
-                  showThreadLineBottom={entry.showThreadLineBottom}
-                  onPressMedia={setViewerMedia}
-                  onPressInteractions={(targetUri, mode, createdAt) =>
-                    router.push({
-                      pathname: '/post/interactions',
-                      params: {
-                        uri: encodeURIComponent(targetUri),
-                        mode,
-                        ...(createdAt ? { createdAt: encodeURIComponent(createdAt) } : {}),
-                      },
-                    })
-                  }
-                  onPressQuoteUri={(uri) => {
-                    if (uri !== postUri) {
+              entries.map((entry, idx) => {
+                if (entry.kind === 'placeholder') {
+                  return (
+                    <View
+                      key={`placeholder-${entry.uri}-${idx}`}
+                      style={[
+                        styles.placeholderRow,
+                        { borderBottomColor: palette.separator },
+                      ]}>
+                      <Ionicons
+                        name={entry.reason === 'blocked' ? 'ban-outline' : 'trash-outline'}
+                        size={16}
+                        color={palette.textMuted}
+                      />
+                      <Text style={{ color: palette.textSecondary, fontSize: 13.5 }}>
+                        {entry.reason === 'blocked'
+                          ? 'ブロックされた投稿です'
+                          : '投稿が見つかりませんでした'}
+                      </Text>
+                    </View>
+                  );
+                }
+
+                if (entry.kind === 'more_replies') {
+                  return (
+                    <Pressable
+                      key={`more-${entry.targetUri}-${idx}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/thread/[uri]',
+                          params: { uri: encodeURIComponent(entry.targetUri) },
+                        })
+                      }
+                      style={[
+                        styles.moreRepliesBtn,
+                        { borderBottomColor: palette.separator },
+                      ]}>
+                      <Ionicons
+                        name="return-down-forward"
+                        size={16}
+                        color={palette.brandBlue}
+                      />
+                      <Text style={{ color: palette.brandBlue, fontSize: 13.5, fontWeight: '600' }}>
+                        {entry.extraCount && entry.extraCount > 0
+                          ? `さらに返信を表示（+${entry.extraCount}）`
+                          : '続きを読む'}
+                      </Text>
+                    </Pressable>
+                  );
+                }
+
+                return (
+                  <TimelinePostCard
+                    key={`${entry.item.post.uri}-${idx}`}
+                    item={entry.item}
+                    selfDid={did}
+                    isFocusPost={entry.isFocus}
+                    showThreadLineTop={entry.showThreadLineTop}
+                    showThreadLineBottom={entry.showThreadLineBottom}
+                    onPressMedia={setViewerMedia}
+                    onPressInteractions={(targetUri, mode, createdAt) =>
                       router.push({
-                        pathname: '/thread/[uri]',
-                        params: { uri: encodeURIComponent(uri) },
-                      });
+                        pathname: '/post/interactions',
+                        params: {
+                          uri: encodeURIComponent(targetUri),
+                          mode,
+                          ...(createdAt ? { createdAt: encodeURIComponent(createdAt) } : {}),
+                        },
+                      })
                     }
-                  }}
-                  onPressPost={(msg) => {
-                    if (msg.uri && msg.uri !== postUri) {
+                    onPressQuoteUri={(uri) => {
+                      if (uri !== postUri) {
+                        router.push({
+                          pathname: '/thread/[uri]',
+                          params: { uri: encodeURIComponent(uri) },
+                        });
+                      }
+                    }}
+                    onPressPost={(msg) => {
+                      if (msg.uri && msg.uri !== postUri) {
+                        router.push({
+                          pathname: '/thread/[uri]',
+                          params: { uri: encodeURIComponent(msg.uri) },
+                        });
+                      }
+                    }}
+                    onPressAvatar={(actor) =>
                       router.push({
-                        pathname: '/thread/[uri]',
-                        params: { uri: encodeURIComponent(msg.uri) },
-                      });
+                        pathname: '/profile/[did]',
+                        params: { did: encodeURIComponent(actor) },
+                      })
                     }
-                  }}
-                  onPressAvatar={(actor) =>
-                    router.push({
-                      pathname: '/profile/[did]',
-                      params: { did: encodeURIComponent(actor) },
-                    })
-                  }
-                  onPressTag={(tag) =>
-                    router.push({
-                      pathname: '/room/hashtag/[tag]',
-                      params: { tag: encodeURIComponent(tag) },
-                    })
-                  }
-                  onPressReply={(msg) => openCompose(msg, 'reply')}
-                  onPressQuote={(msg) => openCompose(msg, 'quote')}
-                  onPressLike={async (msg) => {
-                    if (!msg.uri || !msg.cid) return;
-                    await togglePostLike({
-                      uri: msg.uri,
-                      cid: msg.cid,
-                      currentLikeUri: msg.viewerLikeUri,
-                    });
-                    queryClient.invalidateQueries({ queryKey: ['thread', postUri] });
-                  }}
-                  onPressRepost={async (msg) => {
-                    if (!msg.uri || !msg.cid) return;
-                    await togglePostRepost({
-                      uri: msg.uri,
-                      cid: msg.cid,
-                      currentRepostUri: msg.viewerRepostUri,
-                    });
-                    queryClient.invalidateQueries({ queryKey: ['thread', postUri] });
-                  }}
-                  onDeletePost={(msg) => {
-                    if (!msg.uri) return;
-                    Alert.alert('投稿を削除', 'この投稿を削除しますか？', [
-                      { text: 'キャンセル', style: 'cancel' },
-                      {
-                        text: '削除',
-                        style: 'destructive',
-                        onPress: () =>
-                          deleteBlueskyPost(msg.uri!).then(() => router.back()),
-                      },
-                    ]);
-                  }}
-                />
-              ))
+                    onPressTag={(tag) =>
+                      router.push({
+                        pathname: '/room/hashtag/[tag]',
+                        params: { tag: encodeURIComponent(tag) },
+                      })
+                    }
+                    onPressReply={(msg) => openCompose(msg, 'reply')}
+                    onPressQuote={(msg) => openCompose(msg, 'quote')}
+                    onPressLike={async (msg) => {
+                      if (!msg.uri || !msg.cid) return;
+                      await togglePostLike({
+                        uri: msg.uri,
+                        cid: msg.cid,
+                        currentLikeUri: msg.viewerLikeUri,
+                      });
+                      queryClient.invalidateQueries({ queryKey: ['thread', postUri] });
+                    }}
+                    onPressRepost={async (msg) => {
+                      if (!msg.uri || !msg.cid) return;
+                      await togglePostRepost({
+                        uri: msg.uri,
+                        cid: msg.cid,
+                        currentRepostUri: msg.viewerRepostUri,
+                      });
+                      queryClient.invalidateQueries({ queryKey: ['thread', postUri] });
+                    }}
+                    onDeletePost={(msg) => {
+                      if (!msg.uri) return;
+                      Alert.alert('投稿を削除', 'この投稿を削除しますか？', [
+                        { text: 'キャンセル', style: 'cancel' },
+                        {
+                          text: '削除',
+                          style: 'destructive',
+                          onPress: () =>
+                            deleteBlueskyPost(msg.uri!).then(() => router.back()),
+                        },
+                      ]);
+                    }}
+                  />
+                );
+              })
             )}
           </ScrollView>
         )}
@@ -341,5 +333,21 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  placeholderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  moreRepliesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
 });
