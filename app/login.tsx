@@ -106,7 +106,7 @@ export default function LoginScreen() {
               LasoChat
             </Text>
             <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
-              チャットスタイルで楽しむ AT Protocol クライアント
+              チャットスタイルで楽しむ Bluesky クライアント
             </Text>
           </View>
 

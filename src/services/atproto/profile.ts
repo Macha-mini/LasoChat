@@ -51,10 +51,17 @@ export async function fetchPopularFeeds(query?: string, cursor?: string) {
   };
 }
 
+export async function fetchPostView(uri: string) {
+  const agent = getAgent();
+  const res = await agent.getPosts({ uris: [uri] });
+  return res.data.posts[0] ?? null;
+}
+
 export async function fetchAuthorFeed(params: {
   actor: string;
   filter?: 'posts_with_replies' | 'posts_no_replies' | 'posts_with_media';
   cursor?: string;
+  includePins?: boolean;
 }) {
   const agent = getAgent();
   const res = await agent.getAuthorFeed({
@@ -62,6 +69,7 @@ export async function fetchAuthorFeed(params: {
     filter: params.filter ?? 'posts_no_replies',
     cursor: params.cursor,
     limit: 30,
+    includePins: params.includePins,
   });
   return {
     feed: res.data.feed,

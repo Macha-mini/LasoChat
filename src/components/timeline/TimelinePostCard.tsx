@@ -217,8 +217,18 @@ export function TimelinePostCard({
           ? 1
           : -1;
 
+  const bookmarkDelta =
+    optimisticBookmarked === null
+      ? 0
+      : optimisticBookmarked === Boolean(msg.viewerBookmarked)
+        ? 0
+        : optimisticBookmarked
+          ? 1
+          : -1;
+
   const displayLikeCount = Math.max(0, (msg.likeCount ?? 0) + likeDelta);
   const displayRepostCount = Math.max(0, (msg.repostCount ?? 0) + repostDelta);
+  const displayBookmarkCount = Math.max(0, (item.post.bookmarkCount ?? 0) + bookmarkDelta);
   const quoteCount = item.post.quoteCount ?? 0;
 
   const repostedBy = AppBskyFeedDefs.isReasonRepost(item.reason)
@@ -529,6 +539,7 @@ export function TimelinePostCard({
         {(displayRepostCount > 0 ||
           quoteCount > 0 ||
           displayLikeCount > 0 ||
+          displayBookmarkCount > 0 ||
           typeof msg.viewCount === 'number') && (
           <View
             style={[
@@ -574,6 +585,14 @@ export function TimelinePostCard({
                   件のいいね
                 </Text>
               </Pressable>
+            )}
+            {displayBookmarkCount > 0 && (
+              <Text style={[styles.focusStatItem, { color: palette.textSecondary }]}>
+                <Text style={{ fontWeight: '700', color: palette.textPrimary }}>
+                  {displayBookmarkCount}
+                </Text>{' '}
+                件の保存
+              </Text>
             )}
             {typeof msg.viewCount === 'number' && (
               <Text style={[styles.focusStatItem, { color: palette.textSecondary }]}>

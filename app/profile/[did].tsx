@@ -42,6 +42,7 @@ import {
   fetchActorLikes,
   fetchActorLists,
   fetchAuthorFeed,
+  fetchPostView,
   fetchProfile,
   toggleFollowUser,
 } from '@/src/services/atproto/profile';
@@ -137,9 +138,18 @@ export default function UserProfileScreen() {
     tab === 'reposts';
 
   const feedFilter = tab === 'posts' ? 'posts_no_replies' : 'posts_with_replies';
+  const showPinnedTab = tab === 'all' || tab === 'posts';
+  const pinnedPostUri = profile?.pinnedPost?.uri;
+
+  const pinnedPostQuery = useQuery({
+    queryKey: ['profile-pinned-post', pinnedPostUri],
+    queryFn: () => fetchPostView(pinnedPostUri!),
+    enabled: Boolean(pinnedPostUri) && showPinnedTab,
+    staleTime: 60_000,
+  });
 
   const feedQuery = useInfiniteQuery({
-    queryKey: ['author-feed', actor, isPostTab ? feedFilter : tab],
+    queryKey: ['author-feed', actor, isPostTab ? feedFilter : tab, showPinnedTab],
     queryFn: ({ pageParam }) => {
       if (tab === 'likes') {
         return fetchActorLikes({ actor, cursor: pageParam });
@@ -148,6 +158,7 @@ export default function UserProfileScreen() {
         actor,
         filter: feedFilter,
         cursor: pageParam,
+        includePins: showPinnedTab,
       });
     },
     initialPageParam: undefined as string | undefined,
@@ -184,8 +195,9 @@ export default function UserProfileScreen() {
     const raw = feedQuery.data?.pages.flatMap((p) => p.feed) ?? [];
     const filtered = raw.filter((item) => {
       const isRepost = AppBskyFeedDefs.isReasonRepost(item.reason);
+      const isPin = AppBskyFeedDefs.isReasonPin(item.reason);
       if (tab === 'posts') {
-        return !isRepost && !item.reply;
+        return isPin || (!isRepost && !item.reply);
       }
       if (tab === 'replies') {
         return Boolean(item.reply) && !isRepost;
@@ -203,12 +215,46 @@ export default function UserProfileScreen() {
       return true;
     });
 
+    if (showPinnedTab) {
+      const existingPin = filtered.find((item) =>
+        AppBskyFeedDefs.isReasonPin(item.reason)
+      );
+      const fallbackPinPost =
+        !existingPin && pinnedPostQuery.data
+          ? ({
+              post: pinnedPostQuery.data,
+              reason: { $type: 'app.bsky.feed.defs#reasonPin' },
+            } as AppBskyFeedDefs.FeedViewPost)
+          : null;
+      const pinnedItem = existingPin ?? fallbackPinPost;
+      if (pinnedItem) {
+        const pinnedUri = pinnedItem.post.uri;
+        const rest = filtered.filter(
+          (item) =>
+            !AppBskyFeedDefs.isReasonPin(item.reason) &&
+            item.post.uri !== pinnedUri
+        );
+        return [pinnedItem, ...rest].map((post, idx) => ({
+          kind: 'post',
+          id: `${post.post.uri}-${idx}`,
+          post,
+        }));
+      }
+    }
+
     return filtered.map((post, idx) => ({
       kind: 'post',
       id: `${post.post.uri}-${idx}`,
       post,
     }));
-  }, [tab, feedQuery.data, actorFeedsQuery.data, actorListsQuery.data]);
+  }, [
+    tab,
+    showPinnedTab,
+    pinnedPostQuery.data,
+    feedQuery.data,
+    actorFeedsQuery.data,
+    actorListsQuery.data,
+  ]);
 
   useEffect(() => {
     tabScrollRef.current?.scrollTo({

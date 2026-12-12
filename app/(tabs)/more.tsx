@@ -604,7 +604,7 @@ export default function MoreScreen() {
         </Pressable>
 
         <Text style={[styles.versionText, { color: palette.textMuted }]}>
-          LasoChat · AT Protocol Client
+          LasoChat · Bluesky Client
         </Text>
       </ScrollView>
 

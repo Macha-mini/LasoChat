@@ -1,6 +1,6 @@
 # LasoChat
 
-AT Protocol (Bluesky) 向けのチャット風モバイルクライアントアプリです。Expo / React Native で構築されており、タイムライン・フィード・リスト・DM に加え、任意のオプトイン機能として [bluelines.stream](https://bluelines.stream) による音声通話および Spaces チャットに対応しています。
+Bluesky 向けのチャット風クライアントアプリです。Expo / React Native で構築されており、モバイル（iOS / Android）に加え、PC / Web 版にもベータ版として対応しています。タイムライン・フィード・リスト・DM に加え、任意のオプトイン機能として [bluelines.stream](https://bluelines.stream) による音声通話および Spaces チャットに対応しています。
 
 ## 主な機能
 
