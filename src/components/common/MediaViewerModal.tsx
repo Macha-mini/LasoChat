@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as MediaLibrary from 'expo-media-library';
@@ -11,6 +12,7 @@ import {
   Dimensions,
   FlatList,
   Modal,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -213,6 +215,26 @@ function MediaViewerContent({
     setBusyAction('save');
     try {
       const isVideo = media.type === 'video';
+      if (Platform.OS === 'web') {
+        const ext = inferExtension(url, isVideo ? 'mp4' : 'jpg');
+        const filename = `${isVideo ? 'lasochat_video' : 'lasochat_img'}_${Date.now()}.${ext}`;
+        try {
+          const resp = await fetch(url);
+          const blob = await resp.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+        } catch {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+        return;
+      }
+
       const perm = await MediaLibrary.requestPermissionsAsync(true, [
         isVideo ? 'video' : 'photo',
       ]);
@@ -241,6 +263,22 @@ function MediaViewerContent({
 
     setBusyAction('share');
     try {
+      if (Platform.OS === 'web') {
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          try {
+            await navigator.share({ url });
+            return;
+          } catch (err) {
+            if (err instanceof Error && err.name === 'AbortError') {
+              return;
+            }
+          }
+        }
+        await Clipboard.setStringAsync(url);
+        Alert.alert('コピーしました', 'URLをクリップボードにコピーしました。');
+        return;
+      }
+
       if (media.type === 'video' && url.includes('.m3u8')) {
         await Share.share({
           message: url,

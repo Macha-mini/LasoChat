@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -40,7 +40,7 @@ export function SwipeableMessage({
   }, [message, onSwipeReply]);
 
   const pan = Gesture.Pan()
-    .enabled(enabled && !message.isSystem)
+    .enabled(Platform.OS !== 'web' && enabled && !message.isSystem)
     .activeOffsetX([-18, 9999])
     .failOffsetY([-10, 10])
     .onUpdate((e) => {
@@ -74,6 +74,10 @@ export function SwipeableMessage({
       transform: [{ scale: 0.7 + 0.3 * progress }],
     };
   });
+
+  if (Platform.OS === 'web') {
+    return <View>{children}</View>;
+  }
 
   return (
     <View style={styles.wrapper}>

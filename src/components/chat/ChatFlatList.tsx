@@ -142,7 +142,7 @@ function ChatFlatListInner<T>(
       onScroll={handleScroll}
       onContentSizeChange={handleContentSizeChange}
       style={[{ flex: 1, minHeight: 0 }, style]}
-      contentContainerStyle={[{ flexGrow: 1, justifyContent: 'flex-end' }, contentContainerStyle]}
+      contentContainerStyle={contentContainerStyle}
       {...rest}
       maintainVisibleContentPosition={undefined}
     />

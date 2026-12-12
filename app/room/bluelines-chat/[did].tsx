@@ -220,7 +220,11 @@ export default function BluelinesChatRoomScreen() {
       )}
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: chatBgImageUri ? 'transparent' : palette.chatBackground }}
+        style={{
+          flex: 1,
+          minHeight: Platform.OS === 'web' ? 0 : undefined,
+          backgroundColor: chatBgImageUri ? 'transparent' : palette.chatBackground,
+        }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.chatArea}>
 
@@ -311,7 +315,7 @@ export default function BluelinesChatRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

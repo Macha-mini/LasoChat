@@ -15,12 +15,17 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import { GlobalCallOverlay } from '@/src/components/bluelines/GlobalCallOverlay';
+import {
+  installWebAlertPolyfill,
+  WebAlertHost,
+} from '@/src/components/common/WebAlertHost';
 import { ensureBluelinesPolyfills } from '@/src/services/bluelines/polyfills';
 import { useAuthStore } from '@/src/store/authStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { AppThemeProvider, useAppTheme } from '@/src/theme/ThemeContext';
 
 ensureBluelinesPolyfills();
+installWebAlertPolyfill();
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -55,6 +60,7 @@ export default function RootLayout() {
           <RootNavigator
             ready={status !== 'idle' && status !== 'restoring' && prefsHydrated}
           />
+          <WebAlertHost />
         </AppThemeProvider>
       </QueryClientProvider>
     </GestureHandlerRootView>
