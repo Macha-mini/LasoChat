@@ -350,6 +350,7 @@ const styles = StyleSheet.create({
   chatArea: {
     flex: 1,
     position: 'relative',
+    ...(Platform.OS === 'web' ? { minHeight: 0, overflow: 'hidden' as const } : null),
   },
   center: {
     flex: 1,

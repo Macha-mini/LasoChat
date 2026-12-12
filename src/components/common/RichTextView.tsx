@@ -2,7 +2,7 @@ import { type AppBskyRichtextFacet, RichText } from '@atproto/api';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useMemo } from 'react';
-import { type StyleProp, StyleSheet, Text, type TextStyle } from 'react-native';
+import { Platform, type StyleProp, StyleSheet, Text, type TextStyle } from 'react-native';
 
 import { useAppTheme } from '@/src/theme/ThemeContext';
 
@@ -110,5 +110,8 @@ const styles = StyleSheet.create({
   base: {
     fontSize: 15,
     lineHeight: 20,
+    ...(Platform.OS === 'web'
+      ? ({ overflowWrap: 'anywhere', wordBreak: 'break-word' } as TextStyle)
+      : null),
   },
 });

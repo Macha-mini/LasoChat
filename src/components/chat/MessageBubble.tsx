@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import React, { useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/src/components/common/Avatar';
 import type { MediaViewerPayload } from '@/src/components/common/MediaViewerModal';
@@ -522,6 +522,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     paddingHorizontal: 10,
+    ...(Platform.OS === 'web' ? { maxWidth: '100%' } : null),
   },
   rowGroupStart: {
     marginTop: 7,
@@ -543,6 +544,7 @@ const styles = StyleSheet.create({
   },
   bubbleCol: {
     maxWidth: '79%',
+    ...(Platform.OS === 'web' ? { minWidth: 0, flexShrink: 1 } : null),
   },
   bubbleColSelf: {
     alignItems: 'flex-end',
@@ -573,6 +575,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 5,
+    ...(Platform.OS === 'web' ? { maxWidth: '100%', minWidth: 0 } : null),
   },
   metaLeft: {
     justifyContent: 'flex-end',
@@ -583,6 +586,7 @@ const styles = StyleSheet.create({
   bubbleWrapper: {
     position: 'relative',
     maxWidth: '100%',
+    ...(Platform.OS === 'web' ? { minWidth: 0, flexShrink: 1 } : null),
   },
   beak: {
     position: 'absolute',
@@ -607,6 +611,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 18,
     maxWidth: '100%',
+    ...(Platform.OS === 'web' ? { minWidth: 0, overflow: 'hidden' as const } : null),
   },
   bubbleOtherFirst: {
     borderTopLeftRadius: 6,
@@ -616,6 +621,7 @@ const styles = StyleSheet.create({
   },
   timeCol: {
     paddingBottom: 1,
+    ...(Platform.OS === 'web' ? { flexShrink: 0 } : null),
   },
   timePressable: {
     flexDirection: 'row',

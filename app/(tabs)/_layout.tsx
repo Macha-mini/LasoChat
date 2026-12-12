@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import { useTalkRooms } from '@/src/hooks/useTalkRooms';
 import { getBluelinesClient } from '@/src/services/bluelines/bluelinesManager';
@@ -49,6 +49,13 @@ export default function TabLayout() {
           backgroundColor: palette.tabBarBg,
           borderTopColor: palette.separator,
           borderTopWidth: StyleSheet.hairlineWidth,
+          ...(Platform.OS === 'web'
+            ? ({
+                paddingTop: 4,
+                paddingBottom: 'max(6px, env(safe-area-inset-bottom))',
+                height: 'calc(56px + env(safe-area-inset-bottom))',
+              } as Record<string, unknown>)
+            : null),
         },
         tabBarLabelStyle: {
           fontSize: 10.5,

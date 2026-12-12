@@ -487,6 +487,9 @@ export function ChatInputBar({
 const styles = StyleSheet.create({
   wrapper: {
     borderTopWidth: StyleSheet.hairlineWidth,
+    ...(Platform.OS === 'web'
+      ? ({ paddingBottom: 'env(safe-area-inset-bottom)' } as Record<string, unknown>)
+      : null),
   },
   contextBanner: {
     flexDirection: 'row',

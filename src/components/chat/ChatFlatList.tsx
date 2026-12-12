@@ -32,6 +32,7 @@ function ChatFlatListInner<T>(
     onContentSizeChange,
     onDistanceFromLatestChange,
     contentContainerStyle,
+    style,
     ...rest
   }: ChatFlatListProps<T>,
   ref: React.ForwardedRef<ChatFlatListRef>
@@ -127,6 +128,7 @@ function ChatFlatListInner<T>(
         onEndReached={onEndReached}
         onContentSizeChange={onContentSizeChange}
         contentContainerStyle={contentContainerStyle}
+        style={style}
         {...rest}
       />
     );
@@ -139,6 +141,7 @@ function ChatFlatListInner<T>(
       renderItem={wrappedRenderItem}
       onScroll={handleScroll}
       onContentSizeChange={handleContentSizeChange}
+      style={[{ flex: 1, minHeight: 0 }, style]}
       contentContainerStyle={[{ flexGrow: 1, justifyContent: 'flex-end' }, contentContainerStyle]}
       {...rest}
       maintainVisibleContentPosition={undefined}
