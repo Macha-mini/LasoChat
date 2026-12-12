@@ -39,6 +39,10 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/_expo/static/') ||
     url.pathname.startsWith('/assets/') ||
+    url.pathname === '/favicon.ico' ||
+    url.pathname === '/favicon.png' ||
+    url.pathname === '/favicon-32x32.png' ||
+    url.pathname === '/favicon-16x16.png' ||
     url.pathname === '/icon-192.png' ||
     url.pathname === '/icon-512.png' ||
     url.pathname === '/apple-touch-icon.png'
