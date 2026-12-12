@@ -20,6 +20,7 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
   const feedLastSeenAt = usePreferencesStore((s) => s.feedLastSeenAt);
   const feedUnreadBadgesEnabled = usePreferencesStore((s) => s.feedUnreadBadgesEnabled);
   const cachedFeedRooms = usePreferencesStore((s) => s.cachedFeedRooms);
+  const customFeedOrder = usePreferencesStore((s) => s.customFeedOrder);
   const setCachedFeedRooms = usePreferencesStore((s) => s.setCachedFeedRooms);
   const chatPeers = useBluelinesStore((s) => s.chatPeers);
   const chatPreviews = useBluelinesStore((s) => s.chatPreviews);
@@ -83,8 +84,17 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
       const latestMs = r.updatedAt ? Date.parse(r.updatedAt) : 0;
       const seenMs = seenIso ? Date.parse(seenIso) : 0;
       const clearedByRead = seenMs > 0 && latestMs > 0 && seenMs >= latestMs;
+      const customIdx =
+        customFeedOrder.length > 0 ? customFeedOrder.indexOf(r.id) : -1;
+      const sortOrder =
+        customFeedOrder.length > 0
+          ? customIdx >= 0
+            ? customIdx
+            : customFeedOrder.length + (r.sortOrder ?? 999)
+          : r.sortOrder;
       return {
         ...r,
+        sortOrder,
         unreadCount: !feedUnreadBadgesEnabled || clearedByRead ? 0 : r.unreadCount,
         isPinned: pinnedRoomIds.includes(r.id),
       };
@@ -127,6 +137,7 @@ export function useTalkRooms(tab: TalkFolderTab = 'all', searchQuery = '') {
     feedQuery.data,
     dmQuery.data,
     pinnedRoomIds,
+    customFeedOrder,
     feedLastSeenAt,
     feedUnreadBadgesEnabled,
     chatPeers,

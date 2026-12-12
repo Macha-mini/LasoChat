@@ -40,24 +40,44 @@ export function TalkListRow({ room, onPress, onLongPress }: TalkListRowProps) {
         },
       ]}>
       <View style={styles.avatarWrapper}>
-        <Avatar
-          uri={room.avatar}
-          size={52}
-          kind={avatarKind}
-          memberAvatars={room.memberAvatars}
-        />
+        {room.id === 'feed:my-account' ? (
+          <View
+            style={[
+              styles.myAccountAvatar,
+              { backgroundColor: palette.brandGreen },
+            ]}>
+            <Ionicons name="bookmark" size={24} color="#FFFFFF" />
+          </View>
+        ) : (
+          <Avatar
+            uri={room.avatar}
+            size={52}
+            kind={avatarKind}
+            memberAvatars={room.memberAvatars}
+          />
+        )}
         {room.kind === 'feed' && (
           <View
             style={[
               styles.kindBadge,
               {
                 backgroundColor:
-                  room.feedType === 'list' ? '#8B5CF6' : palette.brandBlue,
+                  room.id === 'feed:my-account'
+                    ? palette.brandGreen
+                    : room.feedType === 'list'
+                      ? '#8B5CF6'
+                      : palette.brandBlue,
                 borderColor: palette.surface,
               },
             ]}>
             <Ionicons
-              name={room.feedType === 'list' ? 'list' : 'sparkles'}
+              name={
+                room.id === 'feed:my-account'
+                  ? 'bookmark'
+                  : room.feedType === 'list'
+                    ? 'list'
+                    : 'sparkles'
+              }
               size={10}
               color="#FFFFFF"
             />
@@ -165,6 +185,13 @@ const styles = StyleSheet.create({
   },
   avatarWrapper: {
     position: 'relative',
+  },
+  myAccountAvatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   kindBadge: {
     position: 'absolute',

@@ -107,8 +107,10 @@ export interface ChatMessageItem {
   repostCount?: number;
   replyCount?: number;
   quoteCount?: number;
+  viewCount?: number;
   viewerLikeUri?: string;
   viewerRepostUri?: string;
+  viewerBookmarked?: boolean;
   /** DM reactions */
   reactions?: ChatReactionItem[];
   isSystem?: boolean;

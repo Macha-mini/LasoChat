@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
@@ -15,6 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
 import { openInAppBrowser } from '@/src/components/common/RichTextView';
+import { fetchBookmarks } from '@/src/services/atproto/bookmarks';
+import { fetchDrafts } from '@/src/services/atproto/drafts';
 import {
   acceptBluelinesTermsAndConnect,
   forgetBluelinesDevice,
@@ -64,8 +66,24 @@ export default function MoreScreen() {
   const accentColorPreset = usePreferencesStore((s) => s.accentColorPreset);
   const chatBgPreset = usePreferencesStore((s) => s.chatBgPreset);
   const sensitiveMediaMode = usePreferencesStore((s) => s.sensitiveMediaMode);
-  const bookmarkedCount = usePreferencesStore((s) => s.bookmarkedMessages.length);
-  const savedDraftsCount = usePreferencesStore((s) => s.savedDrafts.length);
+  const localBookmarkedCount = usePreferencesStore((s) => s.bookmarkedMessages.length);
+  const localDraftsCount = usePreferencesStore((s) => s.savedDrafts.length);
+  const bookmarksQuery = useQuery({
+    queryKey: ['bookmarks-count', did],
+    queryFn: () => fetchBookmarks({ selfDid: did, limit: 50 }),
+    enabled: Boolean(did),
+    staleTime: 30_000,
+  });
+  const draftsQuery = useQuery({
+    queryKey: ['official-drafts', did],
+    queryFn: () => fetchDrafts({ limit: 50 }),
+    enabled: Boolean(did),
+    staleTime: 30_000,
+  });
+  const bookmarkedCount =
+    (bookmarksQuery.data?.items.length ?? 0) + localBookmarkedCount;
+  const savedDraftsCount =
+    (draftsQuery.data?.drafts.length ?? 0) + localDraftsCount;
   const notificationsEnabled = usePreferencesStore((s) => s.notificationsEnabled);
   const [draftsOpen, setDraftsOpen] = React.useState(false);
   const feedUnreadBadgesEnabled = usePreferencesStore((s) => s.feedUnreadBadgesEnabled);

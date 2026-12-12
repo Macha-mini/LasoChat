@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -21,7 +22,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
 import { ImeSafeTextInput } from '@/src/components/common/ImeSafeTextInput';
+import { createOfficialDraft, fetchDrafts } from '@/src/services/atproto/drafts';
 import type { PendingMediaAttachment } from '@/src/services/atproto/feeds';
+import { useAuthStore } from '@/src/store/authStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 import type { ChatMessageItem } from '@/src/types/domain';
@@ -64,8 +67,15 @@ export function ChatInputBar({
   const { palette, isDark } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const addSavedDraft = usePreferencesStore((s) => s.addSavedDraft);
-  const savedDraftsCount = usePreferencesStore((s) => s.savedDrafts.length);
+  const queryClient = useQueryClient();
+  const did = useAuthStore((s) => s.did) ?? '';
+  const localDraftsCount = usePreferencesStore((s) => s.savedDrafts.length);
+  const draftsQuery = useQuery({
+    queryKey: ['official-drafts', did],
+    queryFn: () => fetchDrafts({ limit: 50 }),
+    enabled: Boolean(did),
+  });
+  const savedDraftsCount = (draftsQuery.data?.drafts.length ?? 0) + localDraftsCount;
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [altEditingIndex, setAltEditingIndex] = useState<number | null>(null);
   const [altDraft, setAltDraft] = useState('');
@@ -204,7 +214,7 @@ export function ChatInputBar({
     ]);
   };
 
-  const handleLongPressSend = () => {
+  const handleLongPressSend = async () => {
     if (isSending) return;
     if (!value.trim() && mediaAttachments.length === 0) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -212,21 +222,31 @@ export function ChatInputBar({
       return;
     }
 
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    addSavedDraft({
-      text: value.trim(),
-      media: mediaAttachments.length > 0 ? mediaAttachments : undefined,
-    });
-    onChangeText('');
-    if (onChangeMedia) onChangeMedia([]);
-    Alert.alert(
-      '下書きに保存しました',
-      '送信ボタンを空欄で長押し、または「＋」メニューから下書きを呼び出せます。',
-      [
-        { text: 'OK' },
-        { text: '下書き一覧', onPress: () => setDraftsOpen(true) },
-      ]
-    );
+    try {
+      await createOfficialDraft([
+        {
+          text: value.trim(),
+          media: mediaAttachments,
+        },
+      ]);
+      await queryClient.invalidateQueries({ queryKey: ['official-drafts', did] });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      onChangeText('');
+      if (onChangeMedia) onChangeMedia([]);
+      Alert.alert(
+        '下書きに保存しました',
+        '公式アプリとも同期される下書きに保存しました。送信ボタンを空欄で長押し、または「＋」メニューから呼び出せます。',
+        [
+          { text: 'OK' },
+          { text: '下書き一覧', onPress: () => setDraftsOpen(true) },
+        ]
+      );
+    } catch (e) {
+      Alert.alert(
+        '下書きを保存できませんでした',
+        e instanceof Error ? e.message : String(e)
+      );
+    }
   };
 
   const removeMediaAt = (index: number) => {

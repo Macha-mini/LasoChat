@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
@@ -19,11 +20,13 @@ import {
   SafeAreaView,
 } from 'react-native-safe-area-context';
 
+import { createBookmark, deleteBookmark } from '@/src/services/atproto/bookmarks';
 import {
   muteActor,
   REPORT_REASON_OPTIONS,
   reportPost,
 } from '@/src/services/atproto/moderation';
+import { useAuthStore } from '@/src/store/authStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 import type { ChatMessageItem } from '@/src/types/domain';
@@ -62,6 +65,8 @@ export function MessageContextMenu({
   onDelete,
 }: MessageContextMenuProps) {
   const { palette } = useAppTheme();
+  const queryClient = useQueryClient();
+  const did = useAuthStore((s) => s.did) ?? '';
   const bookmarkedMessages = usePreferencesStore((s) => s.bookmarkedMessages);
   const toggleBookmarkMessage = usePreferencesStore(
     (s) => s.toggleBookmarkMessage
@@ -71,9 +76,10 @@ export function MessageContextMenu({
 
   const isFeed = message.source === 'feed';
   const bookmarkKey = message.uri || message.id;
-  const isBookmarked = bookmarkedMessages.some(
+  const isLocalBookmarked = bookmarkedMessages.some(
     (m) => (m.uri || m.id) === bookmarkKey
   );
+  const isBookmarked = Boolean(message.viewerBookmarked) || isLocalBookmarked;
 
   const handleCopy = async () => {
     if (message.text) {
@@ -221,12 +227,39 @@ export function MessageContextMenu({
               icon={isBookmarked ? 'bookmark' : 'bookmark-outline'}
               label={isBookmarked ? '保存解除' : 'ブックマーク'}
               color={isBookmarked ? palette.accent : palette.textPrimary}
-              onPress={() => {
-                toggleBookmarkMessage(message);
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-                  () => undefined
-                );
+              onPress={async () => {
                 onClose();
+                if (isFeed && message.uri && message.cid) {
+                  try {
+                    if (isBookmarked) {
+                      await deleteBookmark(message.uri);
+                    } else {
+                      await createBookmark({ uri: message.uri, cid: message.cid });
+                    }
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+                      () => undefined
+                    );
+                    await Promise.all([
+                      queryClient.invalidateQueries({ queryKey: ['bookmarks', did] }),
+                      queryClient.invalidateQueries({ queryKey: ['feed-room'] }),
+                      queryClient.invalidateQueries({ queryKey: ['classic-tl'] }),
+                      queryClient.invalidateQueries({ queryKey: ['thread'] }),
+                    ]);
+                  } catch (e) {
+                    Alert.alert(
+                      'ブックマークを更新できませんでした',
+                      e instanceof Error ? e.message : String(e)
+                    );
+                  }
+                  if (isLocalBookmarked && isBookmarked) {
+                    toggleBookmarkMessage(message);
+                  }
+                } else {
+                  toggleBookmarkMessage(message);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+                    () => undefined
+                  );
+                }
               }}
             />
 

@@ -72,6 +72,44 @@ export async function getSavedFeedRooms(
     sortOrder: 0,
   });
 
+  // LasoChat local Keep-Memo-like feed for the user's own posts, replies, reposts, and quotes
+  let myAccountPreview = '自分の投稿・返信・リポスト・引用メモ';
+  let myAccountTime: string | undefined;
+  let myAccountUnread = 0;
+  try {
+    const myFeed = await agent.getAuthorFeed({
+      actor: agent.assertDid,
+      filter: 'posts_with_replies',
+      limit: 15,
+    });
+    const latest = myFeed.data.feed[0];
+    if (latest) {
+      const rec = latest.post.record as { text?: string; createdAt?: string };
+      const name = latest.post.author.displayName || latest.post.author.handle;
+      myAccountPreview = `${name}: ${rec.text || '(メディア)'}`;
+      myAccountTime = rec.createdAt || latest.post.indexedAt;
+      myAccountUnread = countUnreadFeedPosts(
+        myFeed.data.feed,
+        feedLastSeenAt['my-account']
+      );
+    }
+  } catch {
+    // Keep fallback subtitle
+  }
+
+  rooms.push({
+    id: 'feed:my-account',
+    kind: 'feed',
+    title: 'My Account',
+    subtitle: myAccountPreview,
+    updatedAt: myAccountTime,
+    unreadCount: myAccountUnread,
+    isPinned: pinnedRoomIds.includes('feed:my-account'),
+    feedUri: 'my-account',
+    feedType: 'timeline',
+    sortOrder: 1,
+  });
+
   try {
     const prefRes = await agent.app.bsky.actor.getPreferences();
     const savedV2 = prefRes.data.preferences.find((p) =>
@@ -139,7 +177,7 @@ export async function getSavedFeedRooms(
               isPinned: pinnedRoomIds.includes(roomId) || Boolean(item.pinned),
               feedUri: item.value,
               feedType: 'feed',
-              sortOrder: (savedOrderMap.get(item.value) ?? idx) + 1,
+              sortOrder: (savedOrderMap.get(item.value) ?? idx) + 2,
             };
             return summary;
           })
@@ -217,7 +255,7 @@ export async function getSavedFeedRooms(
               feedUri: listUri,
               feedType: 'list',
               sortOrder: savedOrderMap.has(listUri)
-                ? savedOrderMap.get(listUri)! + 1
+                ? savedOrderMap.get(listUri)! + 2
                 : listOffset + idx + 1000,
             };
             return summary;
@@ -247,6 +285,19 @@ export async function fetchFeedPosts(params: {
 
   if (params.feedUri === 'following') {
     const res = await agent.getTimeline({
+      cursor: params.cursor,
+      limit,
+    });
+    return {
+      feed: res.data.feed,
+      cursor: res.data.cursor,
+    };
+  }
+
+  if (params.feedUri === 'my-account') {
+    const res = await agent.getAuthorFeed({
+      actor: agent.assertDid,
+      filter: 'posts_with_replies',
       cursor: params.cursor,
       limit,
     });

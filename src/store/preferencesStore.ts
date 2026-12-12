@@ -38,6 +38,7 @@ export interface AccountCacheSlice {
   feedFilters: Record<string, FeedDisplayFilter>;
   feedLastSeenAt: Record<string, string>;
   cachedFeedRooms: TalkRoomSummary[];
+  customFeedOrder: string[];
   roomDrafts: Record<string, string>;
   savedDrafts: SavedPostDraft[];
   bookmarkedMessages: ChatMessageItem[];
@@ -48,6 +49,7 @@ const DEFAULT_ACCOUNT_CACHE: AccountCacheSlice = {
   feedFilters: {},
   feedLastSeenAt: {},
   cachedFeedRooms: [],
+  customFeedOrder: [],
   roomDrafts: {},
   savedDrafts: [],
   bookmarkedMessages: [],
@@ -78,6 +80,7 @@ interface PreferencesState {
   feedFilters: Record<string, FeedDisplayFilter>;
   feedLastSeenAt: Record<string, string>;
   cachedFeedRooms: TalkRoomSummary[];
+  customFeedOrder: string[];
   roomDrafts: Record<string, string>;
   savedDrafts: SavedPostDraft[];
   bookmarkedMessages: ChatMessageItem[];
@@ -101,6 +104,7 @@ interface PreferencesState {
   setFeedFilter: (feedUri: string, patch: Partial<FeedDisplayFilter>) => void;
   markFeedSeen: (feedUri: string, latestIso?: string) => void;
   setCachedFeedRooms: (rooms: TalkRoomSummary[]) => void;
+  setCustomFeedOrder: (order: string[]) => void;
   setRoomDraft: (roomId: string, text: string) => void;
   addSavedDraft: (draft: Omit<SavedPostDraft, 'id' | 'createdAt'>) => void;
   removeSavedDraft: (id: string) => void;
@@ -134,6 +138,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       feedFilters: {},
       feedLastSeenAt: {},
       cachedFeedRooms: [],
+      customFeedOrder: [],
       roomDrafts: {},
       savedDrafts: [],
       bookmarkedMessages: [],
@@ -172,6 +177,7 @@ export const usePreferencesStore = create<PreferencesState>()(
             feedFilters: state.feedFilters,
             feedLastSeenAt: state.feedLastSeenAt,
             cachedFeedRooms: state.cachedFeedRooms,
+            customFeedOrder: state.customFeedOrder,
             roomDrafts: state.roomDrafts,
             savedDrafts: state.savedDrafts,
             bookmarkedMessages: state.bookmarkedMessages,
@@ -185,6 +191,7 @@ export const usePreferencesStore = create<PreferencesState>()(
           feedFilters: loaded.feedFilters,
           feedLastSeenAt: loaded.feedLastSeenAt,
           cachedFeedRooms: loaded.cachedFeedRooms,
+          customFeedOrder: loaded.customFeedOrder ?? [],
           roomDrafts: loaded.roomDrafts,
           savedDrafts: loaded.savedDrafts,
           bookmarkedMessages: loaded.bookmarkedMessages,
@@ -216,6 +223,7 @@ export const usePreferencesStore = create<PreferencesState>()(
         });
       },
       setCachedFeedRooms: (cachedFeedRooms) => set({ cachedFeedRooms }),
+      setCustomFeedOrder: (customFeedOrder) => set({ customFeedOrder }),
       setRoomDraft: (roomId, text) => {
         const current = get().roomDrafts;
         if (!text) {
@@ -293,6 +301,7 @@ export const usePreferencesStore = create<PreferencesState>()(
         feedFilters: state.feedFilters,
         feedLastSeenAt: state.feedLastSeenAt,
         cachedFeedRooms: state.cachedFeedRooms,
+        customFeedOrder: state.customFeedOrder,
         roomDrafts: state.roomDrafts,
         savedDrafts: state.savedDrafts,
         bookmarkedMessages: state.bookmarkedMessages,

@@ -182,6 +182,8 @@ export function mapFeedViewPostToChatMessage(
   ) as Partial<AppBskyFeedPost.Record> | undefined;
 
   const { replyTo, replyRootUri, replyRootCid } = extractFeedReplyPreview(item.reply);
+  const recordRootUri = record?.reply?.root?.uri;
+  const recordRootCid = record?.reply?.root?.cid;
   const repostReason = AppBskyFeedDefs.isReasonRepost(item.reason)
     ? (item.reason as AppBskyFeedDefs.ReasonRepost)
     : undefined;
@@ -194,8 +196,8 @@ export function mapFeedViewPostToChatMessage(
     source: 'feed',
     uri: post.uri,
     cid: post.cid,
-    replyRootUri: replyRootUri ?? post.uri,
-    replyRootCid: replyRootCid ?? post.cid,
+    replyRootUri: replyRootUri ?? recordRootUri ?? post.uri,
+    replyRootCid: replyRootCid ?? recordRootCid ?? post.cid,
     author: toAuthor(post.author),
     isSelf: post.author.did === selfDid,
     repostedBy,
@@ -212,8 +214,13 @@ export function mapFeedViewPostToChatMessage(
     repostCount: post.repostCount ?? 0,
     replyCount: post.replyCount ?? 0,
     quoteCount: post.quoteCount ?? 0,
+    viewCount:
+      typeof (post as { viewCount?: number }).viewCount === 'number'
+        ? (post as { viewCount?: number }).viewCount
+        : undefined,
     viewerLikeUri: post.viewer?.like,
     viewerRepostUri: post.viewer?.repost,
+    viewerBookmarked: post.viewer?.bookmarked,
   };
 }
 

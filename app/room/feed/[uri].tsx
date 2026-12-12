@@ -50,7 +50,13 @@ export default function FeedRoomScreen() {
   const params = useLocalSearchParams<{ uri: string; title?: string }>();
   const feedUri = decodeURIComponent(params.uri || 'following');
   const roomId = getFeedRoomId(feedUri);
-  const roomTitle = params.title || (feedUri === 'following' ? 'フォロー中' : 'フィード');
+  const roomTitle =
+    params.title ||
+    (feedUri === 'following'
+      ? 'フォロー中'
+      : feedUri === 'my-account'
+        ? 'My Account'
+        : 'フィード');
   const chatBgImageUri = usePreferencesStore(
     (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
   );

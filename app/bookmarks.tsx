@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   View,
@@ -16,6 +19,8 @@ import {
   MediaViewerModal,
   type MediaViewerPayload,
 } from '@/src/components/common/MediaViewerModal';
+import { deleteBookmark, fetchBookmarks } from '@/src/services/atproto/bookmarks';
+import { useAuthStore } from '@/src/store/authStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 import type { ChatMessageItem } from '@/src/types/domain';
@@ -24,11 +29,31 @@ export default function BookmarksScreen() {
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const bookmarkedMessages = usePreferencesStore((s) => s.bookmarkedMessages);
+  const queryClient = useQueryClient();
+  const did = useAuthStore((s) => s.did) ?? '';
+  const localBookmarkedMessages = usePreferencesStore((s) => s.bookmarkedMessages);
   const toggleBookmarkMessage = usePreferencesStore(
     (s) => s.toggleBookmarkMessage
   );
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
+
+  const bookmarksQuery = useInfiniteQuery({
+    queryKey: ['bookmarks', did],
+    queryFn: ({ pageParam }) =>
+      fetchBookmarks({ selfDid: did, cursor: pageParam, limit: 50 }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.cursor,
+    enabled: Boolean(did),
+  });
+
+  const allBookmarks = useMemo<ChatMessageItem[]>(() => {
+    const remote = bookmarksQuery.data?.pages.flatMap((p) => p.items) ?? [];
+    const remoteKeys = new Set(remote.map((m) => m.uri || m.id));
+    const localOnly = localBookmarkedMessages.filter(
+      (m) => m.source === 'dm' && !remoteKeys.has(m.uri || m.id)
+    );
+    return [...remote, ...localOnly];
+  }, [bookmarksQuery.data, localBookmarkedMessages]);
 
   const handleLongPress = (msg: ChatMessageItem) => {
     Alert.alert(
@@ -39,7 +64,22 @@ export default function BookmarksScreen() {
         {
           text: 'ブックマーク解除',
           style: 'destructive',
-          onPress: () => toggleBookmarkMessage(msg),
+          onPress: async () => {
+            if (msg.source === 'feed' && msg.uri) {
+              try {
+                await deleteBookmark(msg.uri);
+                await queryClient.invalidateQueries({ queryKey: ['bookmarks', did] });
+              } catch (e) {
+                Alert.alert(
+                  '解除できませんでした',
+                  e instanceof Error ? e.message : String(e)
+                );
+              }
+            }
+            if (localBookmarkedMessages.some((m) => (m.uri || m.id) === (msg.uri || msg.id))) {
+              toggleBookmarkMessage(msg);
+            }
+          },
         },
       ]
     );
@@ -60,16 +100,34 @@ export default function BookmarksScreen() {
           <Ionicons name="chevron-back" size={26} color={palette.chatHeaderText} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: palette.chatHeaderText }]}>
-          ブックマーク ({bookmarkedMessages.length})
+          ブックマーク ({allBookmarks.length})
         </Text>
       </View>
 
-      <FlatList
-        style={{ flex: 1, backgroundColor: palette.chatBackground }}
-        data={bookmarkedMessages}
-        keyExtractor={(item, idx) => `${item.uri || item.id}-${idx}`}
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item }) => (
+      {bookmarksQuery.isLoading ? (
+        <View style={[styles.emptyBox, { flex: 1, justifyContent: 'center' }]}>
+          <ActivityIndicator size="large" color="#FFFFFF" />
+        </View>
+      ) : (
+        <FlatList
+          style={{ flex: 1, backgroundColor: palette.chatBackground }}
+          data={allBookmarks}
+          keyExtractor={(item, idx) => `${item.uri || item.id}-${idx}`}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={bookmarksQuery.isRefetching}
+              onRefresh={() => void bookmarksQuery.refetch()}
+              tintColor="#FFFFFF"
+            />
+          }
+          onEndReached={() => {
+            if (bookmarksQuery.hasNextPage && !bookmarksQuery.isFetchingNextPage) {
+              void bookmarksQuery.fetchNextPage();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          renderItem={({ item }) => (
           <MessageBubble
             message={item}
             showSenderMeta
@@ -103,16 +161,22 @@ export default function BookmarksScreen() {
             }
           />
         )}
-        ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons name="bookmark-outline" size={44} color="rgba(255,255,255,0.75)" />
-            <Text style={styles.emptyTitle}>ブックマークはまだありません</Text>
-            <Text style={styles.emptySub}>
-              投稿やメッセージのバブルを長押しして「ブックマーク」から保存できます
-            </Text>
-          </View>
-        }
-      />
+          ListFooterComponent={
+            bookmarksQuery.isFetchingNextPage ? (
+              <ActivityIndicator style={{ paddingVertical: 14 }} color="#FFFFFF" />
+            ) : undefined
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Ionicons name="bookmark-outline" size={44} color="rgba(255,255,255,0.75)" />
+              <Text style={styles.emptyTitle}>ブックマークはまだありません</Text>
+              <Text style={styles.emptySub}>
+                投稿やメッセージのバブルを長押しして「ブックマーク」から保存できます
+              </Text>
+            </View>
+          }
+        />
+      )}
 
       <MediaViewerModal
         media={viewerMedia}

@@ -1,6 +1,6 @@
 {
   "name": "skyscraper_2",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "main": "expo-router/entry",
   "dependencies": {
     "@atproto/api": "^0.33.3",

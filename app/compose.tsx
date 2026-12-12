@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,11 +23,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
 import { ImeSafeTextInput } from '@/src/components/common/ImeSafeTextInput';
 import {
+  createOfficialDraft,
+  deleteOfficialDraft,
+  fetchDrafts,
+  updateOfficialDraft,
+} from '@/src/services/atproto/drafts';
+import {
   createBlueskyPost,
   createBlueskyThread,
   type PendingMediaAttachment,
   type ReplyRule,
 } from '@/src/services/atproto/feeds';
+import { useAuthStore } from '@/src/store/authStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
 import { splitRichTextSegments } from '@/src/utils/richTextHighlight';
@@ -49,8 +56,15 @@ export default function ComposeScreen() {
   const { palette } = useAppTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const addSavedDraft = usePreferencesStore((s) => s.addSavedDraft);
-  const savedDraftsCount = usePreferencesStore((s) => s.savedDrafts.length);
+  const did = useAuthStore((s) => s.did) ?? '';
+  const localDraftsCount = usePreferencesStore((s) => s.savedDrafts.length);
+  const draftsQuery = useQuery({
+    queryKey: ['official-drafts', did],
+    queryFn: () => fetchDrafts({ limit: 50 }),
+    enabled: Boolean(did),
+  });
+  const savedDraftsCount = (draftsQuery.data?.drafts.length ?? 0) + localDraftsCount;
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
 
   const params = useLocalSearchParams<{
     initialText?: string;
@@ -163,22 +177,35 @@ export default function ComposeScreen() {
     setActiveIndex((curr) => Math.max(0, curr >= idx ? curr - 1 : curr));
   };
 
-  const handleSaveDraft = () => {
+  const handleSaveDraft = async () => {
     const first = items[0];
     if (!first || (!first.text.trim() && first.media.length === 0)) {
       setDraftsOpen(true);
       return;
     }
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    addSavedDraft({
-      roomTitle: items.length > 1 ? `スレッド (${items.length}件)` : '投稿作成',
-      text: items.map((it) => it.text.trim()).filter(Boolean).join('\n---\n'),
-      media: first.media.length > 0 ? first.media : undefined,
-    });
-    Alert.alert('下書きに保存しました', '下書き一覧からいつでも呼び出せます。', [
-      { text: '閉じる', style: 'cancel' },
-      { text: '下書きを見る', onPress: () => setDraftsOpen(true) },
-    ]);
+    try {
+      const payloadPosts = items.map((it) => ({
+        text: it.text.trim(),
+        media: it.media,
+      }));
+      if (editingDraftId) {
+        await updateOfficialDraft({ id: editingDraftId, posts: payloadPosts });
+      } else {
+        const createdId = await createOfficialDraft(payloadPosts);
+        setEditingDraftId(createdId);
+      }
+      await queryClient.invalidateQueries({ queryKey: ['official-drafts', did] });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert('下書きに保存しました', '公式アプリとも同期される下書きに保存しました。', [
+        { text: '閉じる', style: 'cancel' },
+        { text: '下書きを見る', onPress: () => setDraftsOpen(true) },
+      ]);
+    } catch (err) {
+      Alert.alert(
+        '下書きを保存できませんでした',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
   };
 
   const handleSubmit = async () => {
@@ -226,6 +253,10 @@ export default function ComposeScreen() {
         });
       }
 
+      if (editingDraftId) {
+        await deleteOfficialDraft(editingDraftId).catch(() => undefined);
+        await queryClient.invalidateQueries({ queryKey: ['official-drafts', did] });
+      }
       queryClient.invalidateQueries({ queryKey: ['classic-tl'] });
       queryClient.invalidateQueries({ queryKey: ['feed-room'] });
       router.back();
@@ -555,13 +586,24 @@ export default function ComposeScreen() {
         visible={draftsOpen}
         onClose={() => setDraftsOpen(false)}
         onSelect={(draft) => {
-          setItems([
-            {
-              id: `${Date.now()}`,
-              text: draft.text,
-              media: draft.media ?? [],
-            },
-          ]);
+          setEditingDraftId(draft.isOfficial ? draft.id : null);
+          if (draft.posts && draft.posts.length > 0) {
+            setItems(
+              draft.posts.map((p, idx) => ({
+                id: `${Date.now()}-${idx}`,
+                text: p.text,
+                media: p.media ?? [],
+              }))
+            );
+          } else {
+            setItems([
+              {
+                id: `${Date.now()}`,
+                text: draft.text,
+                media: draft.media ?? [],
+              },
+            ]);
+          }
           setActiveIndex(0);
         }}
       />

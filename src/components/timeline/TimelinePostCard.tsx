@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { AppBskyFeedDefs } from '@atproto/api';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -10,6 +11,7 @@ import { QuotedPostCard } from '@/src/components/chat/QuotedPostCard';
 import { Avatar } from '@/src/components/common/Avatar';
 import type { MediaViewerPayload } from '@/src/components/common/MediaViewerModal';
 import { openInAppBrowser, RichTextView } from '@/src/components/common/RichTextView';
+import { createBookmark, deleteBookmark } from '@/src/services/atproto/bookmarks';
 import {
   isSensitiveLabels,
   mapFeedViewPostToChatMessage,
@@ -187,12 +189,14 @@ export function TimelinePostCard({
   showParentPost = false,
 }: TimelinePostCardProps) {
   const { palette } = useAppTheme();
+  const queryClient = useQueryClient();
   const sensitiveMediaMode = usePreferencesStore((s) => s.sensitiveMediaMode);
   const [sensitiveRevealed, setSensitiveRevealed] = useState(false);
 
   const msg = mapFeedViewPostToChatMessage(item, selfDid);
   const [optimisticLiked, setOptimisticLiked] = useState<boolean | null>(null);
   const [optimisticReposted, setOptimisticReposted] = useState<boolean | null>(null);
+  const [optimisticBookmarked, setOptimisticBookmarked] = useState<boolean | null>(null);
 
   const isLiked = optimisticLiked ?? Boolean(msg.viewerLikeUri);
   const isReposted = optimisticReposted ?? Boolean(msg.viewerRepostUri);
@@ -268,6 +272,35 @@ export function TimelinePostCard({
           }
         },
       },
+      ...(msg.uri && msg.cid
+        ? [
+            {
+              text:
+                (optimisticBookmarked ?? Boolean(msg.viewerBookmarked))
+                  ? 'ブックマークを解除'
+                  : 'ブックマークする',
+              onPress: async () => {
+                const currentlyBookmarked =
+                  optimisticBookmarked ?? Boolean(msg.viewerBookmarked);
+                setOptimisticBookmarked(!currentlyBookmarked);
+                try {
+                  if (currentlyBookmarked) {
+                    await deleteBookmark(msg.uri!);
+                  } else {
+                    await createBookmark({ uri: msg.uri!, cid: msg.cid! });
+                  }
+                  await queryClient.invalidateQueries({ queryKey: ['bookmarks'] });
+                } catch (e) {
+                  setOptimisticBookmarked(currentlyBookmarked);
+                  Alert.alert(
+                    'ブックマークを更新できませんでした',
+                    e instanceof Error ? e.message : String(e)
+                  );
+                }
+              },
+            },
+          ]
+        : []),
       ...(webUrl
         ? [
             {
@@ -493,7 +526,10 @@ export function TimelinePostCard({
           })}
         </Text>
 
-        {(displayRepostCount > 0 || quoteCount > 0 || displayLikeCount > 0) && (
+        {(displayRepostCount > 0 ||
+          quoteCount > 0 ||
+          displayLikeCount > 0 ||
+          typeof msg.viewCount === 'number') && (
           <View
             style={[
               styles.focusStatsRow,
@@ -538,6 +574,14 @@ export function TimelinePostCard({
                   件のいいね
                 </Text>
               </Pressable>
+            )}
+            {typeof msg.viewCount === 'number' && (
+              <Text style={[styles.focusStatItem, { color: palette.textSecondary }]}>
+                <Text style={{ fontWeight: '700', color: palette.textPrimary }}>
+                  {msg.viewCount.toLocaleString()}
+                </Text>{' '}
+                回表示
+              </Text>
             )}
           </View>
         )}

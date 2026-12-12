@@ -84,6 +84,47 @@ describe('ATProto mappers', () => {
     expect(mapped.quote?.author.handle).toBe('quoted.bsky.social');
     expect(mapped.quote?.text).toBe('引用元の投稿テキスト');
     expect(mapped.likeCount).toBe(5);
+    expect(mapped.viewCount).toBeUndefined();
+
+    const withViewCount = mapFeedViewPostToChatMessage(
+      {
+        ...feedItem,
+        post: { ...feedItem.post, viewCount: 256 } as unknown as AppBskyFeedDefs.PostView,
+      },
+      selfDid
+    );
+    expect(withViewCount.viewCount).toBe(256);
+
+    const threadReplyWithoutItemReply = mapFeedViewPostToChatMessage(
+      {
+        post: {
+          uri: 'at://did:plc:child/app.bsky.feed.post/child1',
+          cid: 'bafychild1',
+          author: { did: 'did:plc:child', handle: 'child.bsky.social' },
+          record: {
+            $type: 'app.bsky.feed.post',
+            text: 'スレッド内の返信',
+            createdAt: '2026-12-10T07:05:00.000Z',
+            reply: {
+              root: {
+                uri: 'at://did:plc:root/app.bsky.feed.post/root1',
+                cid: 'bafyroot1',
+              },
+              parent: {
+                uri: 'at://did:plc:parent/app.bsky.feed.post/parent1',
+                cid: 'bafyparent1',
+              },
+            },
+          },
+          indexedAt: '2026-12-10T07:05:00.000Z',
+        },
+      } as unknown as AppBskyFeedDefs.FeedViewPost,
+      selfDid
+    );
+    expect(threadReplyWithoutItemReply.replyRootUri).toBe(
+      'at://did:plc:root/app.bsky.feed.post/root1'
+    );
+    expect(threadReplyWithoutItemReply.replyRootCid).toBe('bafyroot1');
   });
 
   it('classifies direct DM vs group DM accurately', () => {

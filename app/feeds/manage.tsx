@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { type AppBskyActorDefs, type AppBskyGraphDefs } from '@atproto/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -27,13 +27,32 @@ import {
 } from '@/src/services/atproto/feeds';
 import { fetchActorLists } from '@/src/services/atproto/profile';
 import { useAuthStore } from '@/src/store/authStore';
+import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
+
+type ManageRow =
+  | {
+      kind: 'builtin';
+      roomId: string;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      kind: 'saved';
+      roomId: string;
+      savedItem: AppBskyActorDefs.SavedFeed;
+      title: string;
+      subtitle: string;
+      avatar?: string;
+    };
 
 export default function ManageFeedsScreen() {
   const { palette } = useAppTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
   const did = useAuthStore((s) => s.did) ?? '';
+  const customFeedOrder = usePreferencesStore((s) => s.customFeedOrder);
+  const setCustomFeedOrder = usePreferencesStore((s) => s.setCustomFeedOrder);
 
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -92,22 +111,86 @@ export default function ManageFeedsScreen() {
     ]);
   };
 
+  const orderedRows = useMemo<ManageRow[]>(() => {
+    const builtins: ManageRow[] = [
+      {
+        kind: 'builtin',
+        roomId: 'feed:following',
+        title: 'フォロー中 (Following)',
+        subtitle: 'ホームタイムライン（ローカル）',
+      },
+      {
+        kind: 'builtin',
+        roomId: 'feed:my-account',
+        title: 'My Account',
+        subtitle: 'Keepメモ（自分の投稿・返信・RP・引用）',
+      },
+    ];
+
+    const data = savedQuery.data;
+    const savedRows: ManageRow[] = (data?.savedItems ?? []).map((item) => {
+      const isList = item.type === 'list';
+      const gen = isList ? undefined : data?.metaMap.get(item.value);
+      const listView = isList ? data?.listMetaMap.get(item.value) : undefined;
+      return {
+        kind: 'saved',
+        roomId: `${isList ? 'list' : 'feed'}:${item.value}`,
+        savedItem: item,
+        title: isList
+          ? listView?.name || 'リスト'
+          : gen?.displayName || 'カスタムフィード',
+        subtitle: isList
+          ? listView?.creator?.handle
+            ? `リスト · @${listView.creator.handle}`
+            : 'リスト'
+          : gen?.creator.handle
+            ? `by @${gen.creator.handle}`
+            : item.value,
+        avatar: isList ? listView?.avatar : gen?.avatar,
+      };
+    });
+
+    const all = [...builtins, ...savedRows];
+    if (customFeedOrder.length === 0) return all;
+
+    const indexMap = new Map(customFeedOrder.map((id, idx) => [id, idx]));
+    return all
+      .map((row, defaultIdx) => ({
+        row,
+        order: indexMap.has(row.roomId)
+          ? indexMap.get(row.roomId)!
+          : customFeedOrder.length + defaultIdx,
+      }))
+      .sort((a, b) => a.order - b.order)
+      .map((x) => x.row);
+  }, [savedQuery.data, customFeedOrder]);
+
   const handleMove = async (index: number, direction: -1 | 1) => {
     const data = savedQuery.data;
-    if (!data) return;
     const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= data.savedItems.length) return;
+    if (targetIdx < 0 || targetIdx >= orderedRows.length) return;
 
-    const reorderedItems = [...data.savedItems];
-    const [moved] = reorderedItems.splice(index, 1);
-    reorderedItems.splice(targetIdx, 0, moved);
+    const reordered = [...orderedRows];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+
+    setCustomFeedOrder(reordered.map((r) => r.roomId));
+
+    if (!data) {
+      await queryClient.invalidateQueries({ queryKey: ['talk-feeds', did] });
+      return;
+    }
+
+    const reorderedSaved = reordered
+      .filter((r): r is Extract<ManageRow, { kind: 'saved' }> => r.kind === 'saved')
+      .map((r) => r.savedItem);
 
     const others = data.prefs.filter(
       (p) => !((p.type === 'feed' || p.type === 'list') && p.value.startsWith('at://'))
     );
-    const nextAll: AppBskyActorDefs.SavedFeed[] = [...others, ...reorderedItems];
+    const nextAll: AppBskyActorDefs.SavedFeed[] = [...others, ...reorderedSaved];
 
-    setBusyId(moved.id);
+    setBusyId(moved.roomId);
     try {
       await overwriteSavedFeeds(nextAll);
       await refreshFeeds();
@@ -118,10 +201,13 @@ export default function ManageFeedsScreen() {
     }
   };
 
-  const handleRemove = async (id: string) => {
-    setBusyId(id);
+  const handleRemove = async (id: string, roomId: string) => {
+    setBusyId(roomId);
     try {
       await removeSavedFeed(id);
+      if (customFeedOrder.length > 0) {
+        setCustomFeedOrder(customFeedOrder.filter((r) => r !== roomId));
+      }
       await refreshFeeds();
     } catch (e) {
       Alert.alert('削除に失敗しました', e instanceof Error ? e.message : String(e));
@@ -134,6 +220,10 @@ export default function ManageFeedsScreen() {
     setBusyId(uri);
     try {
       await saveAndPinFeed(uri, type);
+      const roomId = `${type}:${uri}`;
+      if (customFeedOrder.length > 0 && !customFeedOrder.includes(roomId)) {
+        setCustomFeedOrder([...customFeedOrder, roomId]);
+      }
       await refreshFeeds();
     } catch (e) {
       Alert.alert('追加に失敗しました', e instanceof Error ? e.message : String(e));
@@ -172,41 +262,44 @@ export default function ManageFeedsScreen() {
             <View style={styles.center}>
               <ActivityIndicator color={palette.accent} />
             </View>
-          ) : (savedQuery.data?.savedItems.length ?? 0) === 0 ? (
-            <View style={styles.center}>
-              <Text style={{ color: palette.textMuted, fontSize: 13.5 }}>
-                保存されたフィードやリストはありません
-              </Text>
-            </View>
           ) : (
-            savedQuery.data?.savedItems.map((item, idx) => {
-              const isList = item.type === 'list';
-              const gen = isList ? undefined : savedQuery.data?.metaMap.get(item.value);
-              const listView = isList ? savedQuery.data?.listMetaMap.get(item.value) : undefined;
-              const total = savedQuery.data?.savedItems.length ?? 0;
-              const title = isList
-                ? listView?.name || 'リスト'
-                : gen?.displayName || 'カスタムフィード';
-              const sub = isList
-                ? listView?.creator?.handle
-                  ? `リスト · @${listView.creator.handle}`
-                  : 'リスト'
-                : gen?.creator.handle
-                  ? `by @${gen.creator.handle}`
-                  : item.value;
+            orderedRows.map((row, idx) => {
+              const total = orderedRows.length;
               return (
-                <React.Fragment key={item.id}>
+                <React.Fragment key={row.roomId}>
                   {idx > 0 && (
                     <View style={[styles.divider, { backgroundColor: palette.separator }]} />
                   )}
                   <View style={styles.row}>
-                    <Avatar uri={isList ? listView?.avatar : gen?.avatar} size={38} />
+                    {row.kind === 'builtin' ? (
+                      <View
+                        style={[
+                          styles.builtinIcon,
+                          { backgroundColor: palette.surfaceSecondary },
+                        ]}>
+                        <Ionicons
+                          name={
+                            row.roomId === 'feed:my-account'
+                              ? 'bookmark'
+                              : 'home-outline'
+                          }
+                          size={19}
+                          color={
+                            row.roomId === 'feed:my-account'
+                              ? palette.brandGreen
+                              : palette.accent
+                          }
+                        />
+                      </View>
+                    ) : (
+                      <Avatar uri={row.avatar} size={38} />
+                    )}
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.textPrimary }]}>
-                        {title}
+                        {row.title}
                       </Text>
                       <Text numberOfLines={1} style={{ color: palette.textSecondary, fontSize: 12 }}>
-                        {sub}
+                        {row.subtitle}
                       </Text>
                     </View>
                     <View style={styles.reorderGroup}>
@@ -224,13 +317,15 @@ export default function ManageFeedsScreen() {
                         style={[styles.miniBtn, idx === total - 1 && { opacity: 0.3 }]}>
                         <Ionicons name="chevron-down" size={18} color={palette.textPrimary} />
                       </Pressable>
-                      <Pressable
-                        disabled={Boolean(busyId)}
-                        onPress={() => void handleRemove(item.id)}
-                        hitSlop={6}
-                        style={styles.miniBtn}>
-                        <Ionicons name="trash-outline" size={18} color={palette.danger} />
-                      </Pressable>
+                      {row.kind === 'saved' && (
+                        <Pressable
+                          disabled={Boolean(busyId)}
+                          onPress={() => void handleRemove(row.savedItem.id, row.roomId)}
+                          hitSlop={6}
+                          style={styles.miniBtn}>
+                          <Ionicons name="trash-outline" size={18} color={palette.danger} />
+                        </Pressable>
+                      )}
                     </View>
                   </View>
                 </React.Fragment>
@@ -406,6 +501,13 @@ const styles = StyleSheet.create({
     gap: 11,
   },
   rowTitle: { fontSize: 14.5, fontWeight: '600' },
+  builtinIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 14 },
   reorderGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   miniBtn: { padding: 4 },
