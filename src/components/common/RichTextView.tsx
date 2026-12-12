@@ -111,7 +111,13 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     ...(Platform.OS === 'web'
-      ? ({ overflowWrap: 'anywhere', wordBreak: 'break-word' } as TextStyle)
+      ? ({
+          overflowWrap: 'anywhere',
+          wordBreak: 'break-word',
+          userSelect: 'text',
+          WebkitUserSelect: 'text',
+          WebkitTouchCallout: 'default',
+        } as TextStyle)
       : null),
   },
 });
