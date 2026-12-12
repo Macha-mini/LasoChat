@@ -32,6 +32,7 @@ import {
   MediaViewerModal,
   type MediaViewerPayload,
 } from '@/src/components/common/MediaViewerModal';
+import { useDesktopShell } from '@/src/components/desktop/DesktopShellContext';
 import {
   createBlueskyPost,
   deleteBlueskyPost,
@@ -49,6 +50,7 @@ import { getDateKey } from '@/src/utils/date';
 
 export default function HashtagRoomScreen() {
   const { palette, isDark } = useAppTheme();
+  const { isDesktop, infoPanelOpen, toggleInfoPanel } = useDesktopShell();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -262,6 +264,18 @@ export default function HashtagRoomScreen() {
             style={styles.rightBtn}>
             <Ionicons name="search" size={21} color={headerFg} />
           </Pressable>
+          {isDesktop && (
+            <Pressable
+              onPress={toggleInfoPanel}
+              hitSlop={10}
+              style={styles.rightBtn}>
+              <Ionicons
+                name={infoPanelOpen ? 'information-circle' : 'information-circle-outline'}
+                size={22}
+                color={headerFg}
+              />
+            </Pressable>
+          )}
           <Pressable
             onPress={() => setRoomMenuOpen(true)}
             hitSlop={10}

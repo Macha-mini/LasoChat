@@ -32,6 +32,7 @@ import {
   MediaViewerModal,
   type MediaViewerPayload,
 } from '@/src/components/common/MediaViewerModal';
+import { useDesktopShell } from '@/src/components/desktop/DesktopShellContext';
 import { useDmRoom } from '@/src/hooks/useDmRoom';
 import { placeBluelinesCall } from '@/src/services/bluelines/bluelinesManager';
 import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
@@ -44,6 +45,7 @@ import { getDateKey } from '@/src/utils/date';
 
 export default function DmRoomScreen() {
   const { palette, isDark } = useAppTheme();
+  const { isDesktop, infoPanelOpen, toggleInfoPanel } = useDesktopShell();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const did = useAuthStore((s) => s.did) ?? '';
@@ -235,9 +237,11 @@ export default function DmRoomScreen() {
             borderBottomColor: 'rgba(255,255,255,0.14)',
           },
         ]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={26} color={headerFg} />
-        </Pressable>
+        {!isDesktop && (
+          <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
+            <Ionicons name="chevron-back" size={26} color={headerFg} />
+          </Pressable>
+        )}
 
         <View style={styles.titleCol}>
           <Text numberOfLines={1} style={[styles.headerTitle, { color: headerFg }]}>
@@ -270,15 +274,23 @@ export default function DmRoomScreen() {
             <Ionicons name="search" size={21} color={headerFg} />
           </Pressable>
           <Pressable
-            onPress={() =>
-              router.push({
-                pathname: '/room/dm/info/[convoId]',
-                params: { convoId },
-              })
-            }
+            onPress={() => {
+              if (isDesktop) {
+                toggleInfoPanel();
+              } else {
+                router.push({
+                  pathname: '/room/dm/info/[convoId]',
+                  params: { convoId },
+                });
+              }
+            }}
             hitSlop={10}
             style={styles.rightBtn}>
-            <Ionicons name="information-circle-outline" size={22} color={headerFg} />
+            <Ionicons
+              name={isDesktop && infoPanelOpen ? 'information-circle' : 'information-circle-outline'}
+              size={22}
+              color={headerFg}
+            />
           </Pressable>
           <Pressable
             onPress={() => setRoomMenuOpen(true)}

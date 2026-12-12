@@ -31,6 +31,7 @@ import {
   MediaViewerModal,
   type MediaViewerPayload,
 } from '@/src/components/common/MediaViewerModal';
+import { useDesktopShell } from '@/src/components/desktop/DesktopShellContext';
 import {
   createBlueskyPost,
   deleteBlueskyPost,
@@ -48,6 +49,7 @@ import { getDateKey } from '@/src/utils/date';
 
 export default function SearchPostsRoomScreen() {
   const { palette, isDark } = useAppTheme();
+  const { isDesktop, infoPanelOpen, toggleInfoPanel } = useDesktopShell();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -224,9 +226,23 @@ export default function SearchPostsRoomScreen() {
             投稿検索ルーム
           </Text>
         </View>
-        <Pressable onPress={() => setRoomMenuOpen(true)} hitSlop={10} style={styles.rightBtn}>
-          <Ionicons name="menu" size={23} color={headerFg} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {isDesktop && (
+            <Pressable
+              onPress={toggleInfoPanel}
+              hitSlop={10}
+              style={styles.rightBtn}>
+              <Ionicons
+                name={infoPanelOpen ? 'information-circle' : 'information-circle-outline'}
+                size={22}
+                color={headerFg}
+              />
+            </Pressable>
+          )}
+          <Pressable onPress={() => setRoomMenuOpen(true)} hitSlop={10} style={styles.rightBtn}>
+            <Ionicons name="menu" size={23} color={headerFg} />
+          </Pressable>
+        </View>
       </View>
 
       <KeyboardAvoidingView

@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import { GlobalCallOverlay } from '@/src/components/bluelines/GlobalCallOverlay';
+import { DesktopShell } from '@/src/components/desktop/DesktopShell';
 import {
   installWebAlertPolyfill,
   WebAlertHost,
@@ -121,68 +122,70 @@ function RootNavigator({ ready }: { ready: boolean }) {
 
   return (
     <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          gestureEnabled: true,
-          fullScreenGestureEnabled: true,
-        }}>
-        <Stack.Screen name="login" options={{ headerShown: false }} />
-        <Stack.Screen name="oauth-callback" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="room/feed/[uri]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="room/dm/[convoId]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="room/bluelines-chat/[did]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="room/dm/info/[convoId]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="room/hashtag/[tag]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="room/search/[q]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="profile/[did]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="profile/follows"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="feeds/discover"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="thread/[uri]"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="post/interactions"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="bookmarks"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="compose"
-          options={{ presentation: 'modal', headerShown: false }}
-        />
-      </Stack>
+      <DesktopShell>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            gestureEnabled: true,
+            fullScreenGestureEnabled: true,
+          }}>
+          <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="oauth-callback" options={{ headerShown: false }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="room/feed/[uri]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="room/dm/[convoId]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="room/bluelines-chat/[did]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="room/dm/info/[convoId]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="room/hashtag/[tag]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="room/search/[q]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="profile/[did]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="profile/follows"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="feeds/discover"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="thread/[uri]"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="post/interactions"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="bookmarks"
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="compose"
+            options={{ presentation: 'modal', headerShown: false }}
+          />
+        </Stack>
+      </DesktopShell>
       <GlobalCallOverlay />
     </ThemeProvider>
   );

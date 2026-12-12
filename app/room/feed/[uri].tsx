@@ -31,6 +31,7 @@ import {
   MediaViewerModal,
   type MediaViewerPayload,
 } from '@/src/components/common/MediaViewerModal';
+import { useDesktopShell } from '@/src/components/desktop/DesktopShellContext';
 import { useFeedRoom } from '@/src/hooks/useFeedRoom';
 import {
   getFeedRoomId,
@@ -43,6 +44,7 @@ import { getDateKey } from '@/src/utils/date';
 
 export default function FeedRoomScreen() {
   const { palette, isDark } = useAppTheme();
+  const { isDesktop, infoPanelOpen, toggleInfoPanel } = useDesktopShell();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ uri: string; title?: string }>();
@@ -217,9 +219,11 @@ export default function FeedRoomScreen() {
             borderBottomColor: 'rgba(255,255,255,0.14)',
           },
         ]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={26} color={headerFg} />
-        </Pressable>
+        {!isDesktop && (
+          <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
+            <Ionicons name="chevron-back" size={26} color={headerFg} />
+          </Pressable>
+        )}
 
         <View style={styles.titleCol}>
           <Text numberOfLines={1} style={[styles.headerTitle, { color: headerFg }]}>
@@ -241,6 +245,18 @@ export default function FeedRoomScreen() {
             style={styles.rightBtn}>
             <Ionicons name="search" size={21} color={headerFg} />
           </Pressable>
+          {isDesktop && (
+            <Pressable
+              onPress={toggleInfoPanel}
+              hitSlop={10}
+              style={styles.rightBtn}>
+              <Ionicons
+                name={infoPanelOpen ? 'information-circle' : 'information-circle-outline'}
+                size={22}
+                color={headerFg}
+              />
+            </Pressable>
+          )}
           <Pressable
             onPress={() => setRoomMenuOpen(true)}
             hitSlop={10}

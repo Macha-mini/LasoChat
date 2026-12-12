@@ -14,9 +14,15 @@ interface TalkListRowProps {
   room: TalkRoomSummary;
   onPress: () => void;
   onLongPress?: () => void;
+  selected?: boolean;
 }
 
-export function TalkListRow({ room, onPress, onLongPress }: TalkListRowProps) {
+export function TalkListRow({
+  room,
+  onPress,
+  onLongPress,
+  selected = false,
+}: TalkListRowProps) {
   const { palette } = useAppTheme();
   const presence = useBluelinesStore((s) => s.presence);
   const hasDraft = Boolean(
@@ -36,7 +42,11 @@ export function TalkListRow({ room, onPress, onLongPress }: TalkListRowProps) {
       style={({ pressed }) => [
         styles.row,
         {
-          backgroundColor: pressed ? palette.surfaceSecondary : palette.surface,
+          backgroundColor: selected
+            ? palette.inputBg
+            : pressed
+              ? palette.surfaceSecondary
+              : palette.surface,
         },
       ]}>
       <View style={styles.avatarWrapper}>

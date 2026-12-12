@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 import { Platform, StyleSheet } from 'react-native';
 
+import { useResponsiveLayout } from '@/src/hooks/useResponsiveLayout';
 import { useTalkRooms } from '@/src/hooks/useTalkRooms';
 import { getBluelinesClient } from '@/src/services/bluelines/bluelinesManager';
 import { useBluelinesStore } from '@/src/store/useBluelinesStore';
@@ -11,6 +12,7 @@ import { useAppTheme } from '@/src/theme/ThemeContext';
 
 export default function TabLayout() {
   const { palette } = useAppTheme();
+  const { isDesktop } = useResponsiveLayout();
   const { totalUnreadDmCount } = useTalkRooms('all', '');
   const setLastActiveTab = usePreferencesStore((s) => s.setLastActiveTab);
   const presence = useBluelinesStore((s) => s.presence);
@@ -45,18 +47,20 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: palette.textPrimary,
         tabBarInactiveTintColor: palette.textMuted,
-        tabBarStyle: {
-          backgroundColor: palette.tabBarBg,
-          borderTopColor: palette.separator,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          ...(Platform.OS === 'web'
-            ? ({
-                paddingTop: 4,
-                paddingBottom: 'max(6px, env(safe-area-inset-bottom))',
-                height: 'calc(56px + env(safe-area-inset-bottom))',
-              } as Record<string, unknown>)
-            : null),
-        },
+        tabBarStyle: isDesktop
+          ? { display: 'none' }
+          : {
+              backgroundColor: palette.tabBarBg,
+              borderTopColor: palette.separator,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              ...(Platform.OS === 'web'
+                ? ({
+                    paddingTop: 4,
+                    paddingBottom: 'max(6px, env(safe-area-inset-bottom))',
+                    height: 'calc(56px + env(safe-area-inset-bottom))',
+                  } as Record<string, unknown>)
+                : null),
+            },
         tabBarLabelStyle: {
           fontSize: 10.5,
           fontWeight: '600',

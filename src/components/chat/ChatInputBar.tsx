@@ -399,6 +399,18 @@ export function ChatInputBar({
           placeholder={placeholder}
           placeholderTextColor={palette.textMuted}
           multiline
+          onKeyPress={(e) => {
+            if (Platform.OS !== 'web') return;
+            const native = e.nativeEvent as unknown as {
+              key?: string;
+              shiftKey?: boolean;
+              isComposing?: boolean;
+            };
+            if (native.key === 'Enter' && !native.shiftKey && !native.isComposing) {
+              e.preventDefault?.();
+              if (canSend) onSend();
+            }
+          }}
           style={[
             styles.input,
             {

@@ -19,6 +19,7 @@ import { NewChatModal } from '@/src/components/chat/NewChatModal';
 import { TalkFolderTabs } from '@/src/components/chat/TalkFolderTabs';
 import { TalkListRow } from '@/src/components/chat/TalkListRow';
 import { Avatar } from '@/src/components/common/Avatar';
+import { useResponsiveLayout } from '@/src/hooks/useResponsiveLayout';
 import { useTalkRooms } from '@/src/hooks/useTalkRooms';
 import { muteDmConvo } from '@/src/services/atproto/chat';
 import { searchActors } from '@/src/services/atproto/profile';
@@ -28,6 +29,7 @@ import type { TalkFolderTab, TalkRoomSummary } from '@/src/types/domain';
 
 export default function TalksScreen() {
   const { palette } = useAppTheme();
+  const { isDesktop } = useResponsiveLayout();
   const router = useRouter();
   const togglePinRoom = usePreferencesStore((s) => s.togglePinRoom);
 
@@ -123,6 +125,86 @@ export default function TalksScreen() {
     actions.push({ text: 'キャンセル', style: 'cancel' });
     Alert.alert(room.title, undefined, actions);
   };
+
+  if (isDesktop) {
+    return (
+      <View
+        style={[
+          styles.safe,
+          styles.desktopWelcome,
+          { backgroundColor: palette.surfaceSecondary },
+        ]}>
+        <View
+          style={[
+            styles.desktopWelcomeIcon,
+            { backgroundColor: palette.surface },
+          ]}>
+          <Ionicons
+            name="chatbubbles-outline"
+            size={44}
+            color={palette.accent}
+          />
+        </View>
+        <Text style={[styles.desktopWelcomeTitle, { color: palette.textPrimary }]}>
+          LasoChatへようこそ
+        </Text>
+        <Text
+          style={[
+            styles.desktopWelcomeSub,
+            { color: palette.textSecondary },
+          ]}>
+          左側のリストからトークルームを選択するか、新しいトークを始めてください
+        </Text>
+        <View style={styles.desktopWelcomeActions}>
+          <Pressable
+            onPress={() => setNewChatOpen(true)}
+            style={[
+              styles.desktopWelcomeBtn,
+              { backgroundColor: palette.accent },
+            ]}>
+            <Ionicons name="create-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.desktopWelcomeBtnText}>新しいトーク</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/feeds/discover')}
+            style={[
+              styles.desktopWelcomeBtnSecondary,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.separator,
+              },
+            ]}>
+            <Ionicons name="compass-outline" size={18} color={palette.textPrimary} />
+            <Text
+              style={[
+                styles.desktopWelcomeBtnSecondaryText,
+                { color: palette.textPrimary },
+              ]}>
+              フィードを探す
+            </Text>
+          </Pressable>
+        </View>
+
+        <NewChatModal
+          visible={newChatOpen}
+          onClose={() => setNewChatOpen(false)}
+          onCreatedConvo={(convoId) => {
+            refetchAll();
+            router.push({
+              pathname: '/room/dm/[convoId]',
+              params: { convoId },
+            });
+          }}
+          onOpenSpacesChat={(peerDid, title) => {
+            router.push({
+              pathname: '/room/bluelines-chat/[did]',
+              params: { did: encodeURIComponent(peerDid), title },
+            });
+          }}
+        />
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.headerBg }]} edges={['top']}>
@@ -392,6 +474,61 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     height: 36,
     gap: 6,
+  },
+  desktopWelcome: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  desktopWelcomeIcon: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  desktopWelcomeTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  desktopWelcomeSub: {
+    fontSize: 13.5,
+    textAlign: 'center',
+    maxWidth: 340,
+    lineHeight: 20,
+    marginBottom: 22,
+  },
+  desktopWelcomeActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  desktopWelcomeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  desktopWelcomeBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 13.5,
+  },
+  desktopWelcomeBtnSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  desktopWelcomeBtnSecondaryText: {
+    fontWeight: '600',
+    fontSize: 13.5,
   },
   searchInput: {
     flex: 1,
