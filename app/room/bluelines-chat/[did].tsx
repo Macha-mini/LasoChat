@@ -6,7 +6,6 @@ import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ChatFlatList, type ChatFlatListRef } from '@/src/components/chat/ChatFlatList';
 import { ChatInputBar } from '@/src/components/chat/ChatInputBar';
 import { DateDivider } from '@/src/components/chat/DateDivider';
 import { MessageBubble } from '@/src/components/chat/MessageBubble';
@@ -64,7 +64,7 @@ export default function BluelinesChatRoomScreen() {
     clearOwnMessages,
   } = useBluelinesChat(peerDid);
 
-  const flatListRef = useRef<FlatList<ChatMessageItem>>(null);
+  const flatListRef = useRef<ChatFlatListRef>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -229,10 +229,9 @@ export default function BluelinesChatRoomScreen() {
               <ActivityIndicator size="large" color="#FFFFFF" />
             </View>
           ) : (
-            <FlatList
+            <ChatFlatList
               ref={flatListRef}
               data={messages}
-              inverted
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}

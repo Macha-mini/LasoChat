@@ -6,10 +6,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   KeyboardAvoidingView,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   Platform,
   Pressable,
   RefreshControl,
@@ -20,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ChatFlatList, type ChatFlatListRef } from '@/src/components/chat/ChatFlatList';
 import { ChatInputBar } from '@/src/components/chat/ChatInputBar';
 import {
   type ChatContentFilter,
@@ -64,7 +62,7 @@ export default function HashtagRoomScreen() {
     (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
   );
 
-  const flatListRef = useRef<FlatList<ChatMessageItem>>(null);
+  const flatListRef = useRef<ChatFlatListRef>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const [inputText, setInputText] = useState(`#${tag} `);
@@ -189,8 +187,7 @@ export default function HashtagRoomScreen() {
     }
   };
 
-  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = Math.abs(e.nativeEvent.contentOffset.y);
+  const handleDistanceFromLatestChange = (y: number) => {
     if (y > 260) {
       setShowScrollToLatest(true);
     } else if (y < 60) {
@@ -296,14 +293,13 @@ export default function HashtagRoomScreen() {
               <ActivityIndicator size="large" color="#FFFFFF" />
             </View>
           ) : (
-            <FlatList
+            <ChatFlatList
               ref={flatListRef}
               data={visibleMessages}
-              inverted
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
-              onScroll={handleScroll}
+              onDistanceFromLatestChange={handleDistanceFromLatestChange}
               scrollEventThrottle={16}
               viewabilityConfig={viewabilityConfig}
               onViewableItemsChanged={onViewableItemsChanged}
