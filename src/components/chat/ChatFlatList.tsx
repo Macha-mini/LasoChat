@@ -21,6 +21,7 @@ export interface ChatFlatListProps<T>
   extends Omit<FlatListProps<T>, 'inverted' | 'data'> {
   data: readonly T[];
   onDistanceFromLatestChange?: (distance: number) => void;
+  topInset?: number;
 }
 
 function ChatFlatListInner<T>(
@@ -33,6 +34,7 @@ function ChatFlatListInner<T>(
     onDistanceFromLatestChange,
     contentContainerStyle,
     style,
+    topInset = 0,
     ...rest
   }: ChatFlatListProps<T>,
   ref: React.ForwardedRef<ChatFlatListRef>
@@ -127,7 +129,10 @@ function ChatFlatListInner<T>(
         onScroll={handleScroll}
         onEndReached={onEndReached}
         onContentSizeChange={onContentSizeChange}
-        contentContainerStyle={contentContainerStyle}
+        contentContainerStyle={[
+          contentContainerStyle,
+          topInset > 0 ? { paddingBottom: topInset } : null,
+        ]}
         style={style}
         {...rest}
       />
@@ -142,7 +147,10 @@ function ChatFlatListInner<T>(
       onScroll={handleScroll}
       onContentSizeChange={handleContentSizeChange}
       style={[{ flex: 1, minHeight: 0 }, style]}
-      contentContainerStyle={contentContainerStyle}
+      contentContainerStyle={[
+        contentContainerStyle,
+        topInset > 0 ? { paddingTop: topInset } : null,
+      ]}
       {...rest}
       maintainVisibleContentPosition={undefined}
     />

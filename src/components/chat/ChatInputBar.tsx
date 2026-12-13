@@ -105,7 +105,7 @@ export function ChatInputBar({
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images', 'videos'],
       allowsMultipleSelection: true,
-      selectionLimit: 4,
+      selectionLimit: 10,
       quality: 0.85,
     });
 
@@ -127,7 +127,7 @@ export function ChatInputBar({
 
     const pickedImages: PendingMediaAttachment[] = res.assets
       .filter((a) => a.type !== 'video')
-      .slice(0, 4)
+      .slice(0, 10)
       .map((a) => ({
         uri: a.uri,
         kind: 'image',
@@ -137,7 +137,7 @@ export function ChatInputBar({
       }));
 
     const existingImages = mediaAttachments.filter((m) => m.kind === 'image');
-    onChangeMedia([...existingImages, ...pickedImages].slice(0, 4));
+    onChangeMedia([...existingImages, ...pickedImages].slice(0, 10));
   };
 
   const takePhotoOrVideo = async () => {
@@ -179,7 +179,7 @@ export function ChatInputBar({
           width: asset.width,
           height: asset.height,
         },
-      ].slice(0, 4)
+      ].slice(0, 10)
     );
   };
 

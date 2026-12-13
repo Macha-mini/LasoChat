@@ -23,6 +23,7 @@ import {
   type ChatContentFilter,
   ChatRoomMenuModal,
 } from '@/src/components/chat/ChatRoomMenuModal';
+import { ChatRoomHeaderBar } from '@/src/components/chat/ChatRoomHeaderBar';
 import { ChatSearchBar } from '@/src/components/chat/ChatSearchBar';
 import { DateDivider } from '@/src/components/chat/DateDivider';
 import { MessageBubble } from '@/src/components/chat/MessageBubble';
@@ -63,6 +64,7 @@ export default function HashtagRoomScreen() {
   const chatBgImageUri = usePreferencesStore(
     (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
   );
+  const chatHeaderOpacity = usePreferencesStore((s) => s.chatHeaderOpacity);
 
   const flatListRef = useRef<ChatFlatListRef>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -80,6 +82,7 @@ export default function HashtagRoomScreen() {
   const [roomMenuOpen, setRoomMenuOpen] = useState(false);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
+  const [headerHeight, setHeaderHeight] = useState(() => insets.top + 54);
 
   const queryKey = ['hashtag-room', tag, did];
 
@@ -220,8 +223,8 @@ export default function HashtagRoomScreen() {
 
   const headerBg = chatBgImageUri
     ? isDark
-      ? 'rgba(12, 16, 22, 0.48)'
-      : 'rgba(0, 0, 0, 0.28)'
+      ? `rgba(12, 16, 22, ${(0.56 * chatHeaderOpacity).toFixed(3)})`
+      : `rgba(0, 0, 0, ${(0.34 * chatHeaderOpacity).toFixed(3)})`
     : palette.chatHeaderBg;
   const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
   const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
@@ -235,15 +238,19 @@ export default function HashtagRoomScreen() {
           contentFit="cover"
         />
       )}
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 8,
-            backgroundColor: headerBg,
-            borderBottomColor: 'rgba(255,255,255,0.14)',
-          },
-        ]}>
+      <ChatRoomHeaderBar
+        headerBg={headerBg}
+        onHeightChange={(h) => {
+          if (h !== headerHeight) setHeaderHeight(h);
+        }}>
+        <View
+          style={[
+            styles.header,
+            {
+              paddingTop: insets.top + 8,
+              borderBottomColor: 'rgba(255,255,255,0.14)',
+            },
+          ]}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={26} color={headerFg} />
         </Pressable>
@@ -296,6 +303,7 @@ export default function HashtagRoomScreen() {
           }}
         />
       )}
+      </ChatRoomHeaderBar>
 
       <KeyboardAvoidingView
         style={{
@@ -314,6 +322,7 @@ export default function HashtagRoomScreen() {
             <ChatFlatList
               ref={flatListRef}
               data={visibleMessages}
+              topInset={headerHeight}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
@@ -506,7 +515,7 @@ export default function HashtagRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
+  safe: { flex: 1, position: 'relative', ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

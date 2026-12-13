@@ -70,7 +70,7 @@ describe('buildThreadEntries', () => {
     });
   });
 
-  it('emits placeholder for deleted parent and more_replies when branch has extra replies', () => {
+  it('emits placeholder for deleted parent and expands all reply branches at once', () => {
     const deletedParent = {
       $type: 'app.bsky.feed.defs#notFoundPost',
       uri: 'at://deleted',
@@ -78,7 +78,7 @@ describe('buildThreadEntries', () => {
     };
 
     const r1a = makeThreadNode('at://r1a');
-    const r1b = makeThreadNode('at://r1b');
+    const r1b = makeThreadNode('at://r1b', { replyCount: 2 });
     const r1 = makeThreadNode('at://r1', { replies: [r1a, r1b], replyCount: 2 });
 
     const focus = makeThreadNode('at://focus', {
@@ -92,10 +92,16 @@ describe('buildThreadEntries', () => {
       reason: 'not_found',
       showThreadLineBottom: true,
     });
+
+    const uris = entries
+      .filter((e): e is Extract<typeof e, { kind: 'post' }> => e.kind === 'post')
+      .map((e) => e.item.post.uri);
+    expect(uris).toEqual(['at://focus', 'at://r1', 'at://r1a', 'at://r1b']);
+
     expect(entries[entries.length - 1]).toMatchObject({
       kind: 'more_replies',
-      targetUri: 'at://r1',
-      extraCount: 1,
+      targetUri: 'at://r1b',
+      extraCount: 2,
     });
   });
 });

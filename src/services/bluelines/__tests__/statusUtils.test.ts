@@ -3,6 +3,7 @@ import {
   getHangupReasonText,
 } from '@/src/services/bluelines/locales';
 import {
+  canCallPeerWithPolicy,
   canCallPresence,
   chunkArray,
   formatCallElapsed,
@@ -63,6 +64,59 @@ describe('Bluelines statusUtils', () => {
     expect(canCallPresence({ state: 'available' })).toBe(true);
     expect(canCallPresence({ state: 'busy' })).toBe(false);
     expect(canCallPresence({ state: 'offline' })).toBe(false);
+  });
+
+  test('canCallPeerWithPolicy respects allowIncoming and follow relationships', () => {
+    const avail = { state: 'available' as const };
+    // Default policy ('following-or-follower')
+    expect(
+      canCallPeerWithPolicy({ person: avail, isFollowing: false, isFollower: false })
+    ).toBe(false);
+    expect(
+      canCallPeerWithPolicy({ person: avail, isFollowing: true, isFollower: false })
+    ).toBe(true);
+    expect(
+      canCallPeerWithPolicy({ person: avail, isFollowing: false, isFollower: true })
+    ).toBe(true);
+
+    // 'mutuals'
+    expect(
+      canCallPeerWithPolicy({
+        person: avail,
+        allowIncoming: 'mutuals',
+        isFollowing: true,
+        isFollower: false,
+      })
+    ).toBe(false);
+    expect(
+      canCallPeerWithPolicy({
+        person: avail,
+        allowIncoming: 'mutuals',
+        isFollowing: true,
+        isFollower: true,
+      })
+    ).toBe(true);
+
+    // 'all'
+    expect(
+      canCallPeerWithPolicy({
+        person: avail,
+        allowIncoming: 'all',
+        isFollowing: false,
+        isFollower: false,
+      })
+    ).toBe(true);
+
+    // Blocked always false
+    expect(
+      canCallPeerWithPolicy({
+        person: avail,
+        allowIncoming: 'all',
+        isFollowing: true,
+        isFollower: true,
+        isBlocked: true,
+      })
+    ).toBe(false);
   });
 
   test('chunkArray splits DIDs into batches of 25', () => {

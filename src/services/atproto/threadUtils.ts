@@ -103,84 +103,72 @@ export function buildThreadEntries(node: unknown): ThreadEntry[] {
     return entries;
   }
 
-  for (const r of rootThread.replies) {
-    if (AppBskyFeedDefs.isNotFoundPost(r)) {
-      const nf = r as AppBskyFeedDefs.NotFoundPost;
+  const seenReplyUris = new Set<string>([rootThread.post.uri]);
+
+  const appendReplySubtree = (node: unknown, connectFromParent: boolean): void => {
+    if (AppBskyFeedDefs.isNotFoundPost(node)) {
+      const nf = node as AppBskyFeedDefs.NotFoundPost;
       entries.push({
         kind: 'placeholder',
         uri: nf.uri,
         reason: 'not_found',
-        showThreadLineTop: false,
+        showThreadLineTop: connectFromParent,
         showThreadLineBottom: false,
       });
-      continue;
+      return;
     }
-    if (AppBskyFeedDefs.isBlockedPost(r)) {
-      const bp = r as AppBskyFeedDefs.BlockedPost;
+
+    if (AppBskyFeedDefs.isBlockedPost(node)) {
+      const bp = node as AppBskyFeedDefs.BlockedPost;
       entries.push({
         kind: 'placeholder',
         uri: bp.uri,
         reason: 'blocked',
-        showThreadLineTop: false,
+        showThreadLineTop: connectFromParent,
         showThreadLineBottom: false,
       });
-      continue;
+      return;
     }
-    if (!AppBskyFeedDefs.isThreadViewPost(r)) continue;
 
-    const branch: AppBskyFeedDefs.ThreadViewPost[] = [];
-    const seenReplyUris = new Set<string>([rootThread.post.uri]);
-    let curr: AppBskyFeedDefs.ThreadViewPost | null =
-      r as AppBskyFeedDefs.ThreadViewPost;
-    let branchMoreTarget: { uri: string; extraCount?: number } | null = null;
+    if (!AppBskyFeedDefs.isThreadViewPost(node)) return;
+    const tvp = node as AppBskyFeedDefs.ThreadViewPost;
+    if (seenReplyUris.has(tvp.post.uri)) return;
+    seenReplyUris.add(tvp.post.uri);
 
-    while (curr && !seenReplyUris.has(curr.post.uri)) {
-      seenReplyUris.add(curr.post.uri);
-      branch.push(curr);
+    const childReplies = (tvp.replies ?? []).filter(
+      (c) =>
+        AppBskyFeedDefs.isThreadViewPost(c) ||
+        AppBskyFeedDefs.isNotFoundPost(c) ||
+        AppBskyFeedDefs.isBlockedPost(c)
+    );
+    const hasConnectedChild = childReplies.length > 0;
 
-      const childReplies = curr.replies ?? [];
-      const firstValidChild = childReplies.find((c) =>
-        AppBskyFeedDefs.isThreadViewPost(c)
-      ) as AppBskyFeedDefs.ThreadViewPost | undefined;
+    entries.push({
+      kind: 'post',
+      item: { post: tvp.post },
+      isFocus: false,
+      showThreadLineTop: connectFromParent,
+      showThreadLineBottom: hasConnectedChild,
+    });
 
-      if (childReplies.length > 1 && !branchMoreTarget) {
-        branchMoreTarget = {
-          uri: curr.post.uri,
-          extraCount: childReplies.length - 1,
-        };
+    if (childReplies.length === 0) {
+      if ((tvp.post.replyCount ?? 0) > 0) {
+        entries.push({
+          kind: 'more_replies',
+          targetUri: tvp.post.uri,
+          extraCount: tvp.post.replyCount,
+        });
       }
-
-      if (firstValidChild) {
-        curr = firstValidChild;
-      } else {
-        if ((curr.post.replyCount ?? 0) > 0 && childReplies.length === 0) {
-          branchMoreTarget = {
-            uri: curr.post.uri,
-            extraCount: curr.post.replyCount,
-          };
-        }
-        curr = null;
-      }
+      return;
     }
 
-    for (let i = 0; i < branch.length; i++) {
-      const nodeItem = branch[i];
-      entries.push({
-        kind: 'post',
-        item: { post: nodeItem.post },
-        isFocus: false,
-        showThreadLineTop: i > 0,
-        showThreadLineBottom: i < branch.length - 1,
-      });
-    }
+    childReplies.forEach((child, idx) => {
+      appendReplySubtree(child, idx === 0);
+    });
+  };
 
-    if (branchMoreTarget) {
-      entries.push({
-        kind: 'more_replies',
-        targetUri: branchMoreTarget.uri,
-        extraCount: branchMoreTarget.extraCount,
-      });
-    }
+  for (const r of rootThread.replies) {
+    appendReplySubtree(r, false);
   }
 
   return entries;

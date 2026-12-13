@@ -22,9 +22,10 @@ import { StatusBadge } from '@/src/components/bluelines/StatusBadge';
 import { Avatar } from '@/src/components/common/Avatar';
 import { openInAppBrowser } from '@/src/components/common/RichTextView';
 import { getAgent } from '@/src/services/atproto/client';
-import { fetchFollows } from '@/src/services/atproto/profile';
+import { fetchFollows, fetchProfile } from '@/src/services/atproto/profile';
 import {
   acceptBluelinesTermsAndConnect,
+  fetchPeersAllowIncoming,
   getBluelinesClient,
   placeBluelinesCall,
   placeSavedGroupCall,
@@ -34,7 +35,9 @@ import {
 } from '@/src/services/bluelines/bluelinesManager';
 import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
 import {
+  canCallPeerWithPolicy,
   canCallPresence,
+  getEffectiveSelfStatus,
   groupPresenceList,
 } from '@/src/services/bluelines/statusUtils';
 import { useAuthStore } from '@/src/store/authStore';
@@ -59,6 +62,7 @@ export default function CallsScreen() {
 
   const polyfillStatus = useBluelinesStore((s) => s.polyfillStatus);
   const connection = useBluelinesStore((s) => s.connection);
+  useBluelinesStore((s) => s.revision);
   const presence = useBluelinesStore((s) => s.presence);
   const profiles = useBluelinesStore((s) => s.profiles);
   const groups = useBluelinesStore((s) => s.groups);
@@ -72,8 +76,23 @@ export default function CallsScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const client = getBluelinesClient();
+  const selfState = client?.self;
   const inCall = Boolean(client?.activeCall);
   const connected = connection === 'connected';
+
+  const myProfileQuery = useQuery({
+    queryKey: ['my-profile', did],
+    queryFn: () => fetchProfile(did),
+    enabled: Boolean(did),
+    staleTime: 120_000,
+  });
+
+  const effectiveSelf = getEffectiveSelfStatus(selfState);
+  const selfDisplayState = effectiveSelf === 'hidden' ? 'offline' : effectiveSelf;
+  const selfNote = effectiveSelf === 'hidden' ? undefined : selfState?.status?.note;
+  const myProfile = profiles[did] ?? myProfileQuery.data;
+  const myDisplayName = myProfile?.displayName || myProfile?.handle || '自分';
+  const myHandle = myProfile?.handle;
 
   // Fetch follow & follower DIDs for local presence list filtering
   const relationQuery = useQuery({
@@ -93,6 +112,22 @@ export default function CallsScreen() {
       return { followingSet, followerSet };
     },
     enabled: Boolean(did),
+    staleTime: 60_000,
+  });
+
+  const onlinePresenceDids = useMemo(
+    () =>
+      presence
+        .filter((p) => p.state === 'callme' || p.state === 'available')
+        .map((p) => p.did)
+        .sort(),
+    [presence]
+  );
+
+  const allowIncomingQuery = useQuery({
+    queryKey: ['bluelines-allow-incoming', onlinePresenceDids],
+    queryFn: () => fetchPeersAllowIncoming(onlinePresenceDids),
+    enabled: Boolean(did) && onlinePresenceDids.length > 0,
     staleTime: 60_000,
   });
 
@@ -349,6 +384,82 @@ export default function CallsScreen() {
 
                 <SelfStatusCard />
 
+                <View style={styles.selfPreviewWrap}>
+                  <Text
+                    style={[
+                      styles.sectionHeaderText,
+                      { color: palette.textSecondary, marginBottom: 4 },
+                    ]}>
+                    他のアカウントからの見え方
+                  </Text>
+                  <View
+                    style={[
+                      styles.personRow,
+                      {
+                        backgroundColor: palette.surface,
+                        borderRadius: 14,
+                        marginHorizontal: 14,
+                      },
+                    ]}>
+                    <View
+                      style={[
+                        styles.avatarWrap,
+                        selfDisplayState === 'offline' && { opacity: 0.5 },
+                      ]}>
+                      <Avatar uri={myProfile?.avatar} size={46} />
+                      <View style={styles.badgePos}>
+                        <StatusBadge status={selfDisplayState} size={16} />
+                      </View>
+                    </View>
+
+                    <View style={styles.personInfo}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.personName, { color: palette.textPrimary }]}>
+                          {myDisplayName}
+                        </Text>
+                        <View
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 1,
+                            borderRadius: 8,
+                            backgroundColor: palette.surfaceSecondary,
+                          }}>
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: '600',
+                              color: palette.textSecondary,
+                            }}>
+                            自分
+                          </Text>
+                        </View>
+                      </View>
+                      {selfNote ? (
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.personNote, { color: palette.textSecondary }]}>
+                          {selfNote}
+                        </Text>
+                      ) : (
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.personHandle, { color: palette.textMuted }]}>
+                          {myHandle ? `@${myHandle}` : ''}
+                          {effectiveSelf === 'hidden'
+                            ? ' · 非表示（相手にはオフライン表示）'
+                            : effectiveSelf === 'busy'
+                              ? ' · 取り込み中'
+                              : effectiveSelf === 'callme'
+                                ? ' · 通話したい'
+                                : ' · オンライン'}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                </View>
+
                 {Boolean(capabilities.spaceNotice) &&
                   (!capabilities.groups || !capabilities.chat) && (
                     <View
@@ -445,7 +556,17 @@ export default function CallsScreen() {
               const displayName = profile?.displayName || profile?.handle || item.did;
               const handle = profile?.handle;
               const isOffline = item.state === 'offline';
-              const callable = canCallPresence(item);
+              const relations = relationQuery.data;
+              const presenceCallable = canCallPresence(item);
+              const callable = relations
+                ? canCallPeerWithPolicy({
+                    person: item,
+                    allowIncoming: allowIncomingQuery.data?.[item.did],
+                    isFollowing: relations.followingSet.has(item.did),
+                    isFollower: relations.followerSet.has(item.did),
+                  })
+                : presenceCallable;
+              const restrictedByPolicy = presenceCallable && !callable;
               const isCallMe = item.state === 'callme';
               const unreadCount = unreadChatPeers[item.did] ?? 0;
 
@@ -482,7 +603,11 @@ export default function CallsScreen() {
                         numberOfLines={1}
                         style={[styles.personHandle, { color: palette.textMuted }]}>
                         @{handle}
-                        {item.state === 'busy' ? ' · 取り込み中' : ''}
+                        {item.state === 'busy'
+                          ? ' · 取り込み中'
+                          : restrictedByPolicy
+                            ? ' · 着信制限中'
+                            : ''}
                       </Text>
                     ) : null}
                   </View>
@@ -679,6 +804,10 @@ const styles = StyleSheet.create({
   },
   groupsSection: {
     marginTop: 8,
+  },
+  selfPreviewWrap: {
+    marginTop: 4,
+    marginBottom: 4,
   },
   groupsScroll: {
     paddingHorizontal: 14,

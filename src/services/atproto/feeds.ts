@@ -484,7 +484,7 @@ export async function createBlueskyPost(params: {
           : {}),
       };
     } else {
-      const images = params.media.filter((m) => m.kind === 'image').slice(0, 4);
+      const images = params.media.filter((m) => m.kind === 'image').slice(0, 10);
       const uploadedImages = await Promise.all(
         images.map(async (img) => {
           const bytes = await readLocalUriAsBytes(img.uri);
@@ -494,21 +494,41 @@ export async function createBlueskyPost(params: {
           return {
             image: uploaded.data.blob,
             alt: img.alt ?? '',
-            ...(img.width && img.height
-              ? {
-                  aspectRatio: {
-                    width: img.width,
-                    height: img.height,
-                  },
-                }
-              : {}),
+            width: img.width,
+            height: img.height,
           };
         })
       );
-      mediaEmbed = {
-        $type: 'app.bsky.embed.images',
-        images: uploadedImages,
-      };
+      if (uploadedImages.length > 4) {
+        mediaEmbed = {
+          $type: 'app.bsky.embed.gallery',
+          items: uploadedImages.map((u) => ({
+            $type: 'app.bsky.embed.gallery#image',
+            image: u.image,
+            alt: u.alt,
+            aspectRatio: {
+              width: u.width || 1000,
+              height: u.height || 1000,
+            },
+          })),
+        };
+      } else {
+        mediaEmbed = {
+          $type: 'app.bsky.embed.images',
+          images: uploadedImages.map((u) => ({
+            image: u.image,
+            alt: u.alt,
+            ...(u.width && u.height
+              ? {
+                  aspectRatio: {
+                    width: u.width,
+                    height: u.height,
+                  },
+                }
+              : {}),
+          })),
+        };
+      }
     }
   }
 
@@ -709,6 +729,10 @@ export async function searchPostsByHashtag(params: {
 export async function searchPostsByQuery(params: {
   q: string;
   author?: string;
+  mentions?: string;
+  since?: string;
+  until?: string;
+  lang?: string;
   cursor?: string;
   limit?: number;
 }): Promise<{ feed: AppBskyFeedDefs.FeedViewPost[]; cursor?: string }> {
@@ -716,6 +740,10 @@ export async function searchPostsByQuery(params: {
   const res = await agent.app.bsky.feed.searchPosts({
     q: params.q.trim(),
     ...(params.author ? { author: params.author } : {}),
+    ...(params.mentions ? { mentions: params.mentions } : {}),
+    ...(params.since ? { since: params.since } : {}),
+    ...(params.until ? { until: params.until } : {}),
+    ...(params.lang ? { lang: params.lang } : {}),
     sort: 'latest',
     cursor: params.cursor,
     limit: params.limit ?? 30,

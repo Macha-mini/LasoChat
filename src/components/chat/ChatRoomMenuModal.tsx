@@ -18,6 +18,7 @@ import {
   SafeAreaView,
 } from 'react-native-safe-area-context';
 
+import { SeekBar } from '@/src/components/common/SeekBar';
 import {
   type ChatTextTone,
   DEFAULT_FEED_DISPLAY_FILTER,
@@ -72,6 +73,8 @@ export function ChatRoomMenuModal({
   );
   const chatBgImageUri = roomBgImageUri ?? globalChatBgImageUri;
   const chatTextTone = usePreferencesStore((s) => s.chatTextTone);
+  const chatHeaderOpacity = usePreferencesStore((s) => s.chatHeaderOpacity);
+  const chatHeaderBlur = usePreferencesStore((s) => s.chatHeaderBlur);
   const feedFilter = usePreferencesStore((s) =>
     feedUri
       ? (s.feedFilters[feedUri] ?? DEFAULT_FEED_DISPLAY_FILTER)
@@ -83,6 +86,8 @@ export function ChatRoomMenuModal({
   const setChatBgImageUri = usePreferencesStore((s) => s.setChatBgImageUri);
   const setRoomBgImageUri = usePreferencesStore((s) => s.setRoomBgImageUri);
   const setChatTextTone = usePreferencesStore((s) => s.setChatTextTone);
+  const setChatHeaderOpacity = usePreferencesStore((s) => s.setChatHeaderOpacity);
+  const setChatHeaderBlur = usePreferencesStore((s) => s.setChatHeaderBlur);
   const setFeedFilter = usePreferencesStore((s) => s.setFeedFilter);
 
   const handlePickWallpaper = async () => {
@@ -345,6 +350,24 @@ export function ChatRoomMenuModal({
                   );
                 })}
               </View>
+
+              <SeekBar
+                label="アップバー不透明度 (0〜100%)"
+                value={Math.round(chatHeaderOpacity * 100)}
+                min={0}
+                max={100}
+                unit="%"
+                onChange={(pct) => setChatHeaderOpacity(pct / 100)}
+              />
+
+              <SeekBar
+                label="アップバーぼかし度 (0〜100%)"
+                value={chatHeaderBlur}
+                min={0}
+                max={100}
+                unit="%"
+                onChange={setChatHeaderBlur}
+              />
 
               <Pressable
                 onPress={() => void handlePickWallpaper()}

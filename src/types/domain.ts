@@ -102,6 +102,7 @@ export interface ChatMessageItem {
   labels?: string[];
   /** Feed repost attribution */
   repostedBy?: string;
+  repostedByDid?: string;
   /** Feed engagement */
   likeCount?: number;
   repostCount?: number;

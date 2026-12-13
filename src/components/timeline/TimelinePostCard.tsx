@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import React, { useState } from 'react';
-import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { QuotedPostCard } from '@/src/components/chat/QuotedPostCard';
 import { Avatar } from '@/src/components/common/Avatar';
@@ -67,7 +67,7 @@ function ImageGrid({
   images: ChatImageAttachment[];
   onPressImage: (index: number) => void;
 }) {
-  const count = Math.min(images.length, 4);
+  const count = images.length;
 
   if (count === 1) {
     const img = images[0];
@@ -152,19 +152,25 @@ function ImageGrid({
 
   return (
     <View style={styles.mediaGrid4}>
-      {images.slice(0, 4).map((img, idx) => (
-        <Pressable
-          key={`${img.thumb}-${idx}`}
-          onPress={() => onPressImage(idx)}
-          style={styles.mediaCellQuarter}>
-          <Image source={{ uri: img.thumb }} style={styles.fillImg} contentFit="cover" />
-          {Boolean(img.alt) && (
-            <View style={styles.altBadge}>
-              <Text style={styles.altBadgeText}>ALT</Text>
-            </View>
-          )}
-        </Pressable>
-      ))}
+      {images.map((img, idx) => {
+        const isOddLast = count % 2 === 1 && idx === count - 1;
+        return (
+          <Pressable
+            key={`${img.thumb}-${idx}`}
+            onPress={() => onPressImage(idx)}
+            style={[
+              styles.mediaCellQuarter,
+              isOddLast && styles.mediaCellFullRow,
+            ]}>
+            <Image source={{ uri: img.thumb }} style={styles.fillImg} contentFit="cover" />
+            {Boolean(img.alt) && (
+              <View style={styles.altBadge}>
+                <Text style={styles.altBadgeText}>ALT</Text>
+              </View>
+            )}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -231,10 +237,13 @@ export function TimelinePostCard({
   const displayBookmarkCount = Math.max(0, (item.post.bookmarkCount ?? 0) + bookmarkDelta);
   const quoteCount = item.post.quoteCount ?? 0;
 
-  const repostedBy = AppBskyFeedDefs.isReasonRepost(item.reason)
-    ? (item.reason as AppBskyFeedDefs.ReasonRepost).by.displayName ||
-      (item.reason as AppBskyFeedDefs.ReasonRepost).by.handle
+  const repostReason = AppBskyFeedDefs.isReasonRepost(item.reason)
+    ? (item.reason as AppBskyFeedDefs.ReasonRepost)
     : null;
+  const repostedBy = repostReason
+    ? repostReason.by.displayName || repostReason.by.handle
+    : null;
+  const repostedByDid = repostReason?.by.did ?? null;
   const isPinnedReason = AppBskyFeedDefs.isReasonPin(item.reason);
 
   const hasMedia = Boolean((msg.images && msg.images.length > 0) || msg.video);
@@ -511,12 +520,13 @@ export function TimelinePostCard({
         </View>
 
         {Boolean(msg.text) && (
-          <TextInput
-            editable={false}
-            multiline
-            scrollEnabled={false}
-            selectTextOnFocus={false}
-            value={msg.text}
+          <RichTextView
+            text={msg.text}
+            facets={msg.facets}
+            autoDetectFacets
+            selectable
+            onPressMention={onPressAvatar}
+            onPressTag={onPressTag}
             style={[
               styles.focusBodyInput,
               { color: palette.textPrimary },
@@ -725,12 +735,16 @@ export function TimelinePostCard({
       )}
 
       {repostedBy && (
-        <View style={styles.reasonRow}>
+        <Pressable
+          onPress={() => repostedByDid && onPressAvatar?.(repostedByDid)}
+          disabled={!repostedByDid || !onPressAvatar}
+          hitSlop={6}
+          style={styles.reasonRow}>
           <Ionicons name="repeat" size={13} color={palette.textSecondary} />
           <Text style={[styles.reasonText, { color: palette.textSecondary }]}>
             {repostedBy} さんがリポスト
           </Text>
-        </View>
+        </Pressable>
       )}
 
       {isPinnedReason && (
@@ -1025,6 +1039,10 @@ const styles = StyleSheet.create({
     width: '49.2%',
     height: 112,
     position: 'relative',
+  },
+  mediaCellFullRow: {
+    width: '100%',
+    height: 148,
   },
   fillImg: {
     width: '100%',

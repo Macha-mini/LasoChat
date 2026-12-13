@@ -38,7 +38,21 @@ export function RichTextView({
   onLongPressTag,
   onPressMention,
 }: RichTextViewProps) {
-  const { palette, isDark } = useAppTheme();
+  const { palette, isDark, fontScale, fontFamily } = useAppTheme();
+
+  const flattened = useMemo(() => StyleSheet.flatten(style) ?? {}, [style]);
+  const scaledTextStyle = useMemo<TextStyle>(() => {
+    const baseSize = typeof flattened.fontSize === 'number' ? flattened.fontSize : 15;
+    const baseLine =
+      typeof flattened.lineHeight === 'number'
+        ? flattened.lineHeight
+        : Math.round(baseSize * 1.35);
+    return {
+      fontSize: Math.round(baseSize * fontScale * 10) / 10,
+      lineHeight: Math.round(baseLine * fontScale * 10) / 10,
+      ...(fontFamily ? { fontFamily } : null),
+    };
+  }, [flattened.fontSize, flattened.lineHeight, fontScale, fontFamily]);
 
   const segments = useMemo(() => {
     const rt = new RichText({ text, facets });
@@ -55,7 +69,10 @@ export function RichTextView({
     : palette.brandBlue;
 
   return (
-    <Text selectable={selectable} style={[styles.base, style]} numberOfLines={numberOfLines}>
+    <Text
+      selectable={selectable}
+      style={[styles.base, style, scaledTextStyle]}
+      numberOfLines={numberOfLines}>
       {segments.map((seg, idx) => {
         if (seg.isLink() && seg.link?.uri) {
           const uri = seg.link.uri;

@@ -1,4 +1,5 @@
 import {
+  type AllowIncoming,
   type AnyCall,
   BluelinesClient,
   BluelinesError,
@@ -513,6 +514,48 @@ export async function placeSavedGroupCall(groupUri: string): Promise<AnyCall> {
     throw new Error('通話サービスに接続されていません。');
   }
   return client.callGroup(groupUri);
+}
+
+export async function fetchPeerAllowIncoming(
+  peerDid: string
+): Promise<AllowIncoming | undefined> {
+  if (!peerDid) return undefined;
+  try {
+    const agent = getAgent();
+    const res = await agent.com.atproto.repo.getRecord({
+      repo: peerDid,
+      collection: 'stream.bluelines.status',
+      rkey: 'self',
+    });
+    const val = (res.data.value as { allowIncoming?: unknown } | undefined)
+      ?.allowIncoming;
+    if (
+      val === 'all' ||
+      val === 'following-or-follower' ||
+      val === 'mutuals'
+    ) {
+      return val;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function fetchPeersAllowIncoming(
+  peerDids: string[]
+): Promise<Record<string, AllowIncoming>> {
+  const unique = Array.from(new Set(peerDids.filter(Boolean))).slice(0, 40);
+  const out: Record<string, AllowIncoming> = {};
+  await Promise.all(
+    unique.map(async (did) => {
+      const policy = await fetchPeerAllowIncoming(did);
+      if (policy) {
+        out[did] = policy;
+      }
+    })
+  );
+  return out;
 }
 
 export function destroyBluelinesClient(): void {

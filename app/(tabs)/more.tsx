@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -15,6 +16,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DraftsModal } from '@/src/components/chat/DraftsModal';
 import { openInAppBrowser } from '@/src/components/common/RichTextView';
+import { SeekBar } from '@/src/components/common/SeekBar';
+import {
+  ensureFontLoaded,
+  FONT_PRESETS,
+  installAndLoadFont,
+  isFontFileInstalledLocally,
+  uninstallFont,
+} from '@/src/services/fonts/fontInstaller';
 import { fetchBookmarks } from '@/src/services/atproto/bookmarks';
 import { fetchDrafts } from '@/src/services/atproto/drafts';
 import {
@@ -27,6 +36,7 @@ import {
 import { useAuthStore } from '@/src/store/authStore';
 import { useBluelinesStore } from '@/src/store/useBluelinesStore';
 import {
+  type FontPresetId,
   type SensitiveMediaMode,
   type ThemeMode,
   usePreferencesStore,
@@ -47,7 +57,7 @@ const SENSITIVE_OPTIONS: { mode: SensitiveMediaMode; label: string; desc: string
 ];
 
 export default function MoreScreen() {
-  const { palette, isDark } = useAppTheme();
+  const { palette, isDark, fontScale, fontFamily } = useAppTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
   const handle = useAuthStore((s) => s.handle);
@@ -86,12 +96,17 @@ export default function MoreScreen() {
     (draftsQuery.data?.drafts.length ?? 0) + localDraftsCount;
   const notificationsEnabled = usePreferencesStore((s) => s.notificationsEnabled);
   const [draftsOpen, setDraftsOpen] = React.useState(false);
+  const [installingFontId, setInstallingFontId] = React.useState<FontPresetId | null>(null);
   const feedUnreadBadgesEnabled = usePreferencesStore((s) => s.feedUnreadBadgesEnabled);
   const bluelinesEnabled = usePreferencesStore((s) => s.bluelinesEnabled);
+  const selectedFontId = usePreferencesStore((s) => s.selectedFontId);
+  const installedFontIds = usePreferencesStore((s) => s.installedFontIds);
 
   const setThemeMode = usePreferencesStore((s) => s.setThemeMode);
   const setAccentColorPreset = usePreferencesStore((s) => s.setAccentColorPreset);
   const setChatBgPreset = usePreferencesStore((s) => s.setChatBgPreset);
+  const setFontScale = usePreferencesStore((s) => s.setFontScale);
+  const setSelectedFontId = usePreferencesStore((s) => s.setSelectedFontId);
   const setSensitiveMediaMode = usePreferencesStore((s) => s.setSensitiveMediaMode);
   const setNotificationsEnabled = usePreferencesStore((s) => s.setNotificationsEnabled);
   const setFeedUnreadBadgesEnabled = usePreferencesStore((s) => s.setFeedUnreadBadgesEnabled);
@@ -420,6 +435,161 @@ export default function MoreScreen() {
           })}
         </View>
 
+        {/* Font & Text Size (On-demand installable fonts) */}
+        <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
+          文字サイズ・フォント
+        </Text>
+        <View style={[styles.card, { backgroundColor: palette.surface }]}>
+          <View style={styles.fontSectionPad}>
+            <View
+              style={[
+                styles.fontPreviewBox,
+                { backgroundColor: palette.surfaceSecondary },
+              ]}>
+              <Text
+                style={{
+                  color: palette.textPrimary,
+                  fontSize: Math.round(15 * fontScale * 10) / 10,
+                  lineHeight: Math.round(21 * fontScale * 10) / 10,
+                  ...(fontFamily ? { fontFamily } : null),
+                }}>
+                LasoChat でトークとタイムラインを楽しもう ✨
+              </Text>
+            </View>
+
+            <SeekBar
+              label="文字サイズ (80〜140%)"
+              value={Math.round(fontScale * 100)}
+              min={80}
+              max={140}
+              unit="%"
+              onChange={(pct) => setFontScale(pct / 100)}
+            />
+
+            {Math.abs(fontScale - 1) >= 0.01 && (
+              <Pressable
+                onPress={() => setFontScale(1)}
+                style={styles.resetScaleBtn}>
+                <Text style={{ fontSize: 12.5, color: palette.accent, fontWeight: '600' }}>
+                  標準サイズ (100%) に戻す
+                </Text>
+              </Pressable>
+            )}
+          </View>
+
+          {FONT_PRESETS.map((preset) => {
+            const isSystem = preset.id === 'system';
+            const isInstalled =
+              isSystem ||
+              installedFontIds.includes(preset.id) ||
+              isFontFileInstalledLocally(preset.id);
+            const isSelected = selectedFontId === preset.id;
+            const isInstalling = installingFontId === preset.id;
+
+            const handleSelectOrInstall = async () => {
+              if (isInstalling) return;
+              if (isSystem) {
+                setSelectedFontId('system');
+                return;
+              }
+              if (isInstalled) {
+                const ok = await ensureFontLoaded(preset.id);
+                if (ok) {
+                  setSelectedFontId(preset.id);
+                  return;
+                }
+              }
+              setInstallingFontId(preset.id);
+              try {
+                await installAndLoadFont(preset.id);
+                setSelectedFontId(preset.id);
+              } catch (err) {
+                Alert.alert(
+                  'フォントのインストールに失敗しました',
+                  err instanceof Error ? err.message : '通信状況を確認してください。'
+                );
+              } finally {
+                setInstallingFontId(null);
+              }
+            };
+
+            return (
+              <React.Fragment key={preset.id}>
+                <View style={[styles.divider, { backgroundColor: palette.separator }]} />
+                <Pressable
+                  onPress={() => void handleSelectOrInstall()}
+                  style={styles.optionRow}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={[styles.optionLabel, { color: palette.textPrimary }]}>
+                        {preset.label}
+                      </Text>
+                      {!isSystem && (
+                        <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                          {isInstalled ? 'インストール済み' : preset.approxSizeLabel}
+                        </Text>
+                      )}
+                    </View>
+                    <Text style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }}>
+                      {preset.desc}
+                    </Text>
+                  </View>
+
+                  {isInstalling ? (
+                    <ActivityIndicator size="small" color={palette.accent} />
+                  ) : isInstalled ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      {isSelected && (
+                        <Ionicons name="checkmark" size={20} color={palette.accent} />
+                      )}
+                      {!isSystem && (
+                        <Pressable
+                          onPress={() => {
+                            Alert.alert(
+                              'フォントを削除',
+                              `${preset.label} を端末から削除しますか？`,
+                              [
+                                { text: 'キャンセル', style: 'cancel' },
+                                {
+                                  text: '削除',
+                                  style: 'destructive',
+                                  onPress: () => void uninstallFont(preset.id),
+                                },
+                              ]
+                            );
+                          }}
+                          hitSlop={8}>
+                          <Ionicons
+                            name="trash-outline"
+                            size={18}
+                            color={palette.textMuted}
+                          />
+                        </Pressable>
+                      )}
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.installFontBtn,
+                        { backgroundColor: palette.surfaceSecondary },
+                      ]}>
+                      <Ionicons name="cloud-download-outline" size={14} color={palette.accent} />
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '600',
+                          color: palette.accent,
+                        }}>
+                        導入
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              </React.Fragment>
+            );
+          })}
+        </View>
+
         {/* Sensitive Media Display */}
         <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
           センシティブ・タグ付きメディア
@@ -702,6 +872,27 @@ const styles = StyleSheet.create({
   },
   feedSwitchLabel: {
     fontSize: 13.5,
+  },
+  fontSectionPad: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  fontPreviewBox: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  resetScaleBtn: {
+    alignSelf: 'flex-end',
+    marginTop: 6,
+  },
+  installFontBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
   },
   logoutBtn: {
     marginTop: 14,

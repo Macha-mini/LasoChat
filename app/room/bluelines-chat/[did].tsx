@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { countGraphemes, LIMITS } from '@bluelines-stream/sdk';
+import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
@@ -19,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatFlatList, type ChatFlatListRef } from '@/src/components/chat/ChatFlatList';
 import { ChatInputBar } from '@/src/components/chat/ChatInputBar';
+import { ChatRoomHeaderBar } from '@/src/components/chat/ChatRoomHeaderBar';
 import { DateDivider } from '@/src/components/chat/DateDivider';
 import { MessageBubble } from '@/src/components/chat/MessageBubble';
 import {
@@ -27,8 +29,13 @@ import {
 } from '@/src/components/common/MediaViewerModal';
 import { useDesktopShell } from '@/src/components/desktop/DesktopShellContext';
 import { useBluelinesChat } from '@/src/hooks/useBluelinesChat';
-import { placeBluelinesCall } from '@/src/services/bluelines/bluelinesManager';
+import { fetchProfile } from '@/src/services/atproto/profile';
+import {
+  fetchPeerAllowIncoming,
+  placeBluelinesCall,
+} from '@/src/services/bluelines/bluelinesManager';
 import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
+import { canCallPeerWithPolicy } from '@/src/services/bluelines/statusUtils';
 import { useBluelinesStore } from '@/src/store/useBluelinesStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
 import { useAppTheme } from '@/src/theme/ThemeContext';
@@ -47,6 +54,7 @@ export default function BluelinesChatRoomScreen() {
   const chatBgImageUri = usePreferencesStore(
     (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
   );
+  const chatHeaderOpacity = usePreferencesStore((s) => s.chatHeaderOpacity);
   const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
   const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
   const profiles = useBluelinesStore((s) => s.profiles);
@@ -70,13 +78,34 @@ export default function BluelinesChatRoomScreen() {
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(() => insets.top + 54);
 
   const peerProfile = profiles[peerDid];
   const headerTitle =
     peerProfile?.displayName || peerProfile?.handle || params.title || peerDid;
   const peerPresence = presence.find((p) => p.did === peerDid);
-  const isOnline =
-    peerPresence?.state === 'callme' || peerPresence?.state === 'available';
+  const peerBskyProfileQuery = useQuery({
+    queryKey: ['user-profile', peerDid],
+    queryFn: () => fetchProfile(peerDid),
+    enabled: Boolean(peerDid),
+    staleTime: 60_000,
+  });
+  const peerAllowIncomingQuery = useQuery({
+    queryKey: ['bluelines-allow-incoming-single', peerDid],
+    queryFn: () => fetchPeerAllowIncoming(peerDid),
+    enabled: connection === 'connected' && Boolean(peerDid),
+    staleTime: 60_000,
+  });
+  const viewer = peerBskyProfileQuery.data?.viewer;
+  const isOnline = viewer
+    ? canCallPeerWithPolicy({
+        person: peerPresence,
+        allowIncoming: peerAllowIncomingQuery.data,
+        isFollowing: Boolean(viewer.following),
+        isFollower: Boolean(viewer.followedBy),
+        isBlocked: Boolean(viewer.blocking || viewer.blockedBy),
+      })
+    : peerPresence?.state === 'callme' || peerPresence?.state === 'available';
 
   const handleChangeText = (text: string) => {
     setRoomDraft(roomId, text);
@@ -149,8 +178,8 @@ export default function BluelinesChatRoomScreen() {
 
   const headerBg = chatBgImageUri
     ? isDark
-      ? 'rgba(12, 16, 22, 0.48)'
-      : 'rgba(0, 0, 0, 0.28)'
+      ? `rgba(12, 16, 22, ${(0.56 * chatHeaderOpacity).toFixed(3)})`
+      : `rgba(0, 0, 0, ${(0.34 * chatHeaderOpacity).toFixed(3)})`
     : palette.chatHeaderBg;
   const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
   const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
@@ -164,15 +193,19 @@ export default function BluelinesChatRoomScreen() {
           contentFit="cover"
         />
       )}
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 8,
-            backgroundColor: headerBg,
-            borderBottomColor: 'rgba(255,255,255,0.14)',
-          },
-        ]}>
+      <ChatRoomHeaderBar
+        headerBg={headerBg}
+        onHeightChange={(h) => {
+          if (h !== headerHeight) setHeaderHeight(h);
+        }}>
+        <View
+          style={[
+            styles.header,
+            {
+              paddingTop: insets.top + 8,
+              borderBottomColor: 'rgba(255,255,255,0.14)',
+            },
+          ]}>
         {!isDesktop && (
           <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={26} color={headerFg} />
@@ -234,6 +267,7 @@ export default function BluelinesChatRoomScreen() {
           </Text>
         </View>
       )}
+      </ChatRoomHeaderBar>
 
       <KeyboardAvoidingView
         style={{
@@ -252,6 +286,7 @@ export default function BluelinesChatRoomScreen() {
             <ChatFlatList
               ref={flatListRef}
               data={messages}
+              topInset={headerHeight}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
@@ -331,7 +366,7 @@ export default function BluelinesChatRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
+  safe: { flex: 1, position: 'relative', ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

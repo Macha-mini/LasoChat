@@ -1,4 +1,5 @@
 import type {
+  AllowIncoming,
   KnownStatus,
   PresenceEntry,
   SelfState,
@@ -48,6 +49,21 @@ export function groupPresenceList(people: PresenceEntry[]): GroupedPresence {
 
 export function canCallPresence(person: Pick<PresenceEntry, 'state'>): boolean {
   return person.state === 'callme' || person.state === 'available';
+}
+
+export function canCallPeerWithPolicy(params: {
+  person?: Pick<PresenceEntry, 'state'>;
+  allowIncoming?: AllowIncoming;
+  isFollowing: boolean;
+  isFollower: boolean;
+  isBlocked?: boolean;
+}): boolean {
+  if (!params.person || !canCallPresence(params.person)) return false;
+  if (params.isBlocked) return false;
+  const policy: AllowIncoming = params.allowIncoming ?? 'following-or-follower';
+  if (policy === 'all') return true;
+  if (policy === 'mutuals') return params.isFollowing && params.isFollower;
+  return params.isFollowing || params.isFollower;
 }
 
 export function chunkArray<T>(items: T[], chunkSize: number): T[][] {

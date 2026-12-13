@@ -112,7 +112,7 @@ export default function ComposeScreen() {
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images', 'videos'],
       allowsMultipleSelection: true,
-      selectionLimit: 4,
+      selectionLimit: 10,
       quality: 0.85,
     });
     if (res.canceled || res.assets.length === 0) return;
@@ -142,7 +142,7 @@ export default function ComposeScreen() {
 
     const imgs: PendingMediaAttachment[] = res.assets
       .filter((a) => a.type !== 'video')
-      .slice(0, 4)
+      .slice(0, 10)
       .map((a) => ({
         uri: a.uri,
         kind: 'image' as const,
@@ -155,7 +155,7 @@ export default function ComposeScreen() {
         i === targetIdx
           ? {
               ...it,
-              media: [...it.media.filter((m) => m.kind === 'image'), ...imgs].slice(0, 4),
+              media: [...it.media.filter((m) => m.kind === 'image'), ...imgs].slice(0, 10),
             }
           : it
       )

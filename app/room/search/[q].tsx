@@ -23,9 +23,17 @@ import {
   type ChatContentFilter,
   ChatRoomMenuModal,
 } from '@/src/components/chat/ChatRoomMenuModal';
+import { ChatRoomHeaderBar } from '@/src/components/chat/ChatRoomHeaderBar';
 import { DateDivider } from '@/src/components/chat/DateDivider';
 import { MessageBubble } from '@/src/components/chat/MessageBubble';
 import { MessageContextMenu } from '@/src/components/chat/MessageContextMenu';
+import {
+  buildSearchQueryParams,
+  DEFAULT_SEARCH_FILTERS,
+  hasActiveSearchFilters,
+  SearchFilterModal,
+  type SearchFilterState,
+} from '@/src/components/chat/SearchFilterModal';
 import { SwipeableMessage } from '@/src/components/chat/SwipeableMessage';
 import {
   MediaViewerModal,
@@ -62,6 +70,7 @@ export default function SearchPostsRoomScreen() {
   const chatBgImageUri = usePreferencesStore(
     (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
   );
+  const chatHeaderOpacity = usePreferencesStore((s) => s.chatHeaderOpacity);
 
   const flatListRef = useRef<ChatFlatListRef>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -74,25 +83,49 @@ export default function SearchPostsRoomScreen() {
   const [optimisticPosts, setOptimisticPosts] = useState<ChatMessageItem[]>([]);
 
   const [contentFilter, setContentFilter] = useState<ChatContentFilter>('all');
+  const [searchFilters, setSearchFilters] = useState<SearchFilterState>(
+    DEFAULT_SEARCH_FILTERS
+  );
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [roomMenuOpen, setRoomMenuOpen] = useState(false);
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(() => insets.top + 54);
 
-  const queryKey = ['search-room', query, did];
+  const apiSearchParams = useMemo(
+    () => buildSearchQueryParams(query, searchFilters),
+    [query, searchFilters]
+  );
+  const filtersActive = hasActiveSearchFilters(searchFilters);
+  const queryKey = ['search-room', query, did, apiSearchParams];
 
   const searchQuery = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam }) =>
-      searchPostsByQuery({ q: query, cursor: pageParam, limit: 30 }),
+      searchPostsByQuery({
+        ...apiSearchParams,
+        cursor: pageParam,
+        limit: 30,
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.cursor,
-    enabled: Boolean(did && query),
+    enabled: Boolean(did && apiSearchParams.q),
   });
 
   const messages = useMemo<ChatMessageItem[]>(() => {
     const raw =
       searchQuery.data?.pages.flatMap((page) =>
-        page.feed.map((post) => mapFeedViewPostToChatMessage(post, did))
+        page.feed
+          .filter((post) => {
+            if (
+              searchFilters.authorMode === 'following' &&
+              !post.post.author.viewer?.following
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((post) => mapFeedViewPostToChatMessage(post, did))
       ) ?? [];
 
     const seen = new Set<string>();
@@ -109,6 +142,27 @@ export default function SearchPostsRoomScreen() {
       if (contentFilter === 'links' && !m.external) {
         continue;
       }
+      if (searchFilters.media === 'images' && (!m.images || m.images.length === 0)) {
+        continue;
+      }
+      if (searchFilters.media === 'video' && !m.video) {
+        continue;
+      }
+      if (
+        searchFilters.media === 'none' &&
+        ((m.images && m.images.length > 0) || Boolean(m.video))
+      ) {
+        continue;
+      }
+      if (searchFilters.postType === 'no_replies' && Boolean(m.replyTo)) {
+        continue;
+      }
+      if (searchFilters.postType === 'only_replies' && !m.replyTo) {
+        continue;
+      }
+      if (searchFilters.postType === 'only_quotes' && !m.quote) {
+        continue;
+      }
       seen.add(m.id);
       deduped.push(m);
     }
@@ -118,7 +172,7 @@ export default function SearchPostsRoomScreen() {
       (opt) => !opt.uri || !existingUris.has(opt.uri)
     );
     return [...pending, ...deduped];
-  }, [searchQuery.data, did, contentFilter, optimisticPosts]);
+  }, [searchQuery.data, did, contentFilter, searchFilters, optimisticPosts]);
 
   const sendPostMutation = useMutation({
     mutationFn: async (vars: {
@@ -191,8 +245,8 @@ export default function SearchPostsRoomScreen() {
 
   const headerBg = chatBgImageUri
     ? isDark
-      ? 'rgba(12, 16, 22, 0.48)'
-      : 'rgba(0, 0, 0, 0.28)'
+      ? `rgba(12, 16, 22, ${(0.56 * chatHeaderOpacity).toFixed(3)})`
+      : `rgba(0, 0, 0, ${(0.34 * chatHeaderOpacity).toFixed(3)})`
     : palette.chatHeaderBg;
   const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
   const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
@@ -206,15 +260,19 @@ export default function SearchPostsRoomScreen() {
           contentFit="cover"
         />
       )}
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 8,
-            backgroundColor: headerBg,
-            borderBottomColor: 'rgba(255,255,255,0.14)',
-          },
-        ]}>
+      <ChatRoomHeaderBar
+        headerBg={headerBg}
+        onHeightChange={(h) => {
+          if (h !== headerHeight) setHeaderHeight(h);
+        }}>
+        <View
+          style={[
+            styles.header,
+            {
+              paddingTop: insets.top + 8,
+              borderBottomColor: 'rgba(255,255,255,0.14)',
+            },
+          ]}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={26} color={headerFg} />
         </Pressable>
@@ -239,11 +297,23 @@ export default function SearchPostsRoomScreen() {
               />
             </Pressable>
           )}
+          <Pressable
+            accessibilityLabel="検索フィルター"
+            onPress={() => setFilterModalOpen(true)}
+            hitSlop={10}
+            style={styles.rightBtn}>
+            <Ionicons
+              name="options-outline"
+              size={22}
+              color={filtersActive ? palette.brandGreen : headerFg}
+            />
+          </Pressable>
           <Pressable onPress={() => setRoomMenuOpen(true)} hitSlop={10} style={styles.rightBtn}>
             <Ionicons name="menu" size={23} color={headerFg} />
           </Pressable>
         </View>
       </View>
+      </ChatRoomHeaderBar>
 
       <KeyboardAvoidingView
         style={{
@@ -262,6 +332,7 @@ export default function SearchPostsRoomScreen() {
             <ChatFlatList
               ref={flatListRef}
               data={messages}
+              topInset={headerHeight}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
@@ -434,12 +505,20 @@ export default function SearchPostsRoomScreen() {
           queryClient.invalidateQueries({ queryKey });
         }}
       />
+
+      <SearchFilterModal
+        visible={filterModalOpen}
+        initialQuery={query}
+        filters={searchFilters}
+        onClose={() => setFilterModalOpen(false)}
+        onApply={(next) => setSearchFilters(next)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
+  safe: { flex: 1, position: 'relative', ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

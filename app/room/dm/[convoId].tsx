@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ChatBskyConvoDefs } from '@atproto/api';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,6 +24,7 @@ import {
   type ChatContentFilter,
   ChatRoomMenuModal,
 } from '@/src/components/chat/ChatRoomMenuModal';
+import { ChatRoomHeaderBar } from '@/src/components/chat/ChatRoomHeaderBar';
 import { ChatSearchBar } from '@/src/components/chat/ChatSearchBar';
 import { DateDivider } from '@/src/components/chat/DateDivider';
 import { MessageBubble } from '@/src/components/chat/MessageBubble';
@@ -34,8 +36,12 @@ import {
 } from '@/src/components/common/MediaViewerModal';
 import { useDesktopShell } from '@/src/components/desktop/DesktopShellContext';
 import { useDmRoom } from '@/src/hooks/useDmRoom';
-import { placeBluelinesCall } from '@/src/services/bluelines/bluelinesManager';
+import {
+  fetchPeersAllowIncoming,
+  placeBluelinesCall,
+} from '@/src/services/bluelines/bluelinesManager';
 import { getBluelinesErrorText } from '@/src/services/bluelines/locales';
+import { canCallPeerWithPolicy } from '@/src/services/bluelines/statusUtils';
 import { useAuthStore } from '@/src/store/authStore';
 import { useBluelinesStore } from '@/src/store/useBluelinesStore';
 import { usePreferencesStore } from '@/src/store/preferencesStore';
@@ -61,6 +67,7 @@ export default function DmRoomScreen() {
   const chatBgImageUri = usePreferencesStore(
     (s) => s.roomBgImageUris[roomId] ?? s.chatBgImageUri
   );
+  const chatHeaderOpacity = usePreferencesStore((s) => s.chatHeaderOpacity);
   const inputText = usePreferencesStore((s) => s.roomDrafts[roomId] ?? '');
   const setRoomDraft = usePreferencesStore((s) => s.setRoomDraft);
   const setInputText = useCallback(
@@ -99,6 +106,7 @@ export default function DmRoomScreen() {
   const [roomMenuOpen, setRoomMenuOpen] = useState(false);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [viewerMedia, setViewerMedia] = useState<MediaViewerPayload>(null);
+  const [headerHeight, setHeaderHeight] = useState(() => insets.top + 54);
 
   const headerTitle = useMemo(() => {
     if (convo?.kind && ChatBskyConvoDefs.isGroupConvo(convo.kind)) {
@@ -149,17 +157,33 @@ export default function DmRoomScreen() {
     []
   );
 
-  const otherDids = useMemo(
-    () => (convo?.members ?? []).filter((m) => m.did !== did).map((m) => m.did),
+  const otherMembers = useMemo(
+    () => (convo?.members ?? []).filter((m) => m.did !== did),
     [convo, did]
   );
+  const otherDids = useMemo(
+    () => otherMembers.map((m) => m.did),
+    [otherMembers]
+  );
+  const allowIncomingQuery = useQuery({
+    queryKey: ['bluelines-allow-incoming', otherDids],
+    queryFn: () => fetchPeersAllowIncoming(otherDids),
+    enabled: bluelinesConnection === 'connected' && otherDids.length > 0 && otherDids.length <= 3,
+    staleTime: 60_000,
+  });
   const canCallConvo =
     bluelinesConnection === 'connected' &&
     otherDids.length >= 1 &&
     otherDids.length <= 3;
-  const anyPeerCallable = otherDids.some((peerDid) => {
-    const p = bluelinesPresence.find((item) => item.did === peerDid);
-    return p?.state === 'callme' || p?.state === 'available';
+  const anyPeerCallable = otherMembers.some((member) => {
+    const p = bluelinesPresence.find((item) => item.did === member.did);
+    return canCallPeerWithPolicy({
+      person: p,
+      allowIncoming: allowIncomingQuery.data?.[member.did],
+      isFollowing: Boolean(member.viewer?.following),
+      isFollower: Boolean(member.viewer?.followedBy),
+      isBlocked: Boolean(member.viewer?.blocking || member.viewer?.blockedBy),
+    });
   });
 
   const handleCallFromDm = async () => {
@@ -213,8 +237,8 @@ export default function DmRoomScreen() {
 
   const headerBg = chatBgImageUri
     ? isDark
-      ? 'rgba(12, 16, 22, 0.48)'
-      : 'rgba(0, 0, 0, 0.28)'
+      ? `rgba(12, 16, 22, ${(0.56 * chatHeaderOpacity).toFixed(3)})`
+      : `rgba(0, 0, 0, ${(0.34 * chatHeaderOpacity).toFixed(3)})`
     : palette.chatHeaderBg;
   const headerFg = chatBgImageUri ? '#FFFFFF' : palette.chatHeaderText;
   const headerSubFg = chatBgImageUri ? 'rgba(255, 255, 255, 0.82)' : palette.chatHeaderSubText;
@@ -228,15 +252,19 @@ export default function DmRoomScreen() {
           contentFit="cover"
         />
       )}
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 8,
-            backgroundColor: headerBg,
-            borderBottomColor: 'rgba(255,255,255,0.14)',
-          },
-        ]}>
+      <ChatRoomHeaderBar
+        headerBg={headerBg}
+        onHeightChange={(h) => {
+          if (h !== headerHeight) setHeaderHeight(h);
+        }}>
+        <View
+          style={[
+            styles.header,
+            {
+              paddingTop: insets.top + 8,
+              borderBottomColor: 'rgba(255,255,255,0.14)',
+            },
+          ]}>
         {!isDesktop && (
           <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={26} color={headerFg} />
@@ -312,6 +340,7 @@ export default function DmRoomScreen() {
           }}
         />
       )}
+      </ChatRoomHeaderBar>
 
       <KeyboardAvoidingView
         style={{
@@ -330,6 +359,7 @@ export default function DmRoomScreen() {
             <ChatFlatList
               ref={flatListRef}
               data={visibleMessages}
+              topInset={headerHeight}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
@@ -479,7 +509,7 @@ export default function DmRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
+  safe: { flex: 1, position: 'relative', ...(Platform.OS === 'web' ? { minHeight: 0 } : null) },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

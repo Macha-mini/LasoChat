@@ -15,6 +15,12 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type ChatTextTone = 'auto' | 'light' | 'dark';
 export type SensitiveMediaMode = 'hide' | 'warn' | 'show';
 export type AppTabKey = 'index' | 'talks' | 'calls' | 'notifications' | 'more';
+export type FontPresetId =
+  | 'system'
+  | 'm_plus_1p'
+  | 'zen_maru'
+  | 'shippori_mincho'
+  | 'kaisei_decol';
 
 export interface FeedDisplayFilter {
   showPosts: boolean;
@@ -72,6 +78,11 @@ interface PreferencesState {
   chatBgImageUri: string | null;
   roomBgImageUris: Record<string, string>;
   chatTextTone: ChatTextTone;
+  chatHeaderOpacity: number;
+  chatHeaderBlur: number;
+  fontScale: number;
+  selectedFontId: FontPresetId;
+  installedFontIds: FontPresetId[];
   sensitiveMediaMode: SensitiveMediaMode;
   lastActiveTab: AppTabKey;
   activeAccountDid: string | null;
@@ -98,6 +109,12 @@ interface PreferencesState {
   setChatBgImageUri: (uri: string | null) => void;
   setRoomBgImageUri: (roomId: string, uri: string | null) => void;
   setChatTextTone: (tone: ChatTextTone) => void;
+  setChatHeaderOpacity: (opacity: number) => void;
+  setChatHeaderBlur: (blur: number) => void;
+  setFontScale: (scale: number) => void;
+  setSelectedFontId: (fontId: FontPresetId) => void;
+  markFontInstalled: (fontId: FontPresetId) => void;
+  markFontUninstalled: (fontId: FontPresetId) => void;
   setSensitiveMediaMode: (mode: SensitiveMediaMode) => void;
   setLastActiveTab: (tab: AppTabKey) => void;
   switchAccountCache: (nextDid: string | null) => void;
@@ -130,6 +147,11 @@ export const usePreferencesStore = create<PreferencesState>()(
       chatBgImageUri: null,
       roomBgImageUris: {},
       chatTextTone: 'auto',
+      chatHeaderOpacity: 0.95,
+      chatHeaderBlur: 2,
+      fontScale: 1,
+      selectedFontId: 'system',
+      installedFontIds: [],
       sensitiveMediaMode: 'warn',
       lastActiveTab: 'talks',
       activeAccountDid: null,
@@ -165,6 +187,24 @@ export const usePreferencesStore = create<PreferencesState>()(
           return { roomBgImageUris: next };
         }),
       setChatTextTone: (chatTextTone) => set({ chatTextTone }),
+      setChatHeaderOpacity: (chatHeaderOpacity) =>
+        set({ chatHeaderOpacity: Math.min(1, Math.max(0, chatHeaderOpacity)) }),
+      setChatHeaderBlur: (chatHeaderBlur) =>
+        set({ chatHeaderBlur: Math.min(100, Math.max(0, Math.round(chatHeaderBlur))) }),
+      setFontScale: (fontScale) =>
+        set({ fontScale: Math.min(1.4, Math.max(0.8, Number(fontScale.toFixed(2)))) }),
+      setSelectedFontId: (selectedFontId) => set({ selectedFontId }),
+      markFontInstalled: (fontId) =>
+        set((state) => ({
+          installedFontIds: state.installedFontIds.includes(fontId)
+            ? state.installedFontIds
+            : [...state.installedFontIds, fontId],
+        })),
+      markFontUninstalled: (fontId) =>
+        set((state) => ({
+          installedFontIds: state.installedFontIds.filter((id) => id !== fontId),
+          selectedFontId: state.selectedFontId === fontId ? 'system' : state.selectedFontId,
+        })),
       setSensitiveMediaMode: (sensitiveMediaMode) => set({ sensitiveMediaMode }),
       setLastActiveTab: (lastActiveTab) => set({ lastActiveTab }),
       switchAccountCache: (nextDid) => {

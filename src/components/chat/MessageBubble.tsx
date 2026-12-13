@@ -225,14 +225,20 @@ export function MessageBubble({
 
       <View style={[styles.bubbleCol, isSelf ? styles.bubbleColSelf : styles.bubbleColOther]}>
         {Boolean(message.repostedBy) && (
-          <View style={styles.repostBadgeRow}>
+          <Pressable
+            onPress={() =>
+              message.repostedByDid && onPressAvatar?.(message.repostedByDid)
+            }
+            disabled={!message.repostedByDid || !onPressAvatar}
+            hitSlop={6}
+            style={styles.repostBadgeRow}>
             <Ionicons name="repeat" size={11} color={palette.chatOverlayText} />
             <Text
               numberOfLines={1}
               style={[styles.repostBadgeText, { color: palette.chatOverlayText }]}>
               {message.repostedBy} がリポスト
             </Text>
-          </View>
+          </Pressable>
         )}
 
         {!isSelf && showHeader && (
@@ -366,27 +372,34 @@ export function MessageBubble({
               <View style={styles.mediaContainer}>
                 {message.images && message.images.length > 0 && (
                   <View style={styles.imagesGrid}>
-                    {message.images.slice(0, 4).map((img, idx) => (
-                      <Pressable
-                        key={`${img.thumb}-${idx}`}
-                        onPress={() =>
-                          onPressMedia?.({
-                            type: 'images',
-                            images: message.images!,
-                            initialIndex: idx,
-                          })
-                        }
-                        onLongPress={() => onLongPress?.(message)}>
-                        <Image
-                          source={{ uri: img.thumb }}
-                          style={[
-                            styles.attachedImage,
-                            message.images!.length === 1 && styles.singleImage,
-                          ]}
-                          contentFit="cover"
-                        />
-                      </Pressable>
-                    ))}
+                    {message.images.map((img, idx) => {
+                      const total = message.images!.length;
+                      const isSingle = total === 1;
+                      const isOddLast =
+                        total >= 3 && total % 2 === 1 && idx === total - 1;
+                      return (
+                        <Pressable
+                          key={`${img.thumb}-${idx}`}
+                          onPress={() =>
+                            onPressMedia?.({
+                              type: 'images',
+                              images: message.images!,
+                              initialIndex: idx,
+                            })
+                          }
+                          onLongPress={() => onLongPress?.(message)}>
+                          <Image
+                            source={{ uri: img.thumb }}
+                            style={[
+                              styles.attachedImage,
+                              isSingle && styles.singleImage,
+                              isOddLast && styles.wideOddLastImage,
+                            ]}
+                            contentFit="cover"
+                          />
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 )}
 
@@ -653,6 +666,10 @@ const styles = StyleSheet.create({
     width: 236,
     height: 176,
     borderRadius: 14,
+  },
+  wideOddLastImage: {
+    width: 236,
+    height: 140,
   },
   videoThumbBox: {
     width: 236,

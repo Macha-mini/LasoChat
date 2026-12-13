@@ -1,6 +1,9 @@
 import {
+  AppBskyEmbedGallery,
+  AppBskyEmbedImages,
   AppBskyEmbedRecord,
   AppBskyEmbedRecordWithMedia,
+  AppBskyEmbedVideo,
   AppBskyFeedDefs,
 } from '@atproto/api';
 import { Ionicons } from '@expo/vector-icons';
@@ -67,6 +70,8 @@ type ProfileTabKey =
   | 'replies'
   | 'quotes'
   | 'reposts'
+  | 'photos'
+  | 'videos'
   | 'likes'
   | 'feeds'
   | 'lists';
@@ -116,6 +121,8 @@ export default function UserProfileScreen() {
       { key: 'replies', label: '返信' },
       { key: 'quotes', label: '引用' },
       { key: 'reposts', label: 'RP' },
+      { key: 'photos', label: '写真' },
+      { key: 'videos', label: '動画' },
     ];
     if (isSelf) {
       base.push({ key: 'likes', label: 'いいね' });
@@ -135,9 +142,16 @@ export default function UserProfileScreen() {
     tab === 'posts' ||
     tab === 'replies' ||
     tab === 'quotes' ||
-    tab === 'reposts';
+    tab === 'reposts' ||
+    tab === 'photos' ||
+    tab === 'videos';
 
-  const feedFilter = tab === 'posts' ? 'posts_no_replies' : 'posts_with_replies';
+  const feedFilter =
+    tab === 'posts'
+      ? 'posts_no_replies'
+      : tab === 'photos' || tab === 'videos'
+        ? 'posts_with_media'
+        : 'posts_with_replies';
   const showPinnedTab = tab === 'all' || tab === 'posts';
   const pinnedPostUri = profile?.pinnedPost?.uri;
 
@@ -211,6 +225,24 @@ export default function UserProfileScreen() {
       }
       if (tab === 'reposts') {
         return isRepost;
+      }
+      if (tab === 'photos') {
+        const embed = item.post.embed;
+        return (
+          AppBskyEmbedImages.isView(embed) ||
+          AppBskyEmbedGallery.isView(embed) ||
+          (AppBskyEmbedRecordWithMedia.isView(embed) &&
+            (AppBskyEmbedImages.isView(embed.media) ||
+              AppBskyEmbedGallery.isView(embed.media)))
+        );
+      }
+      if (tab === 'videos') {
+        const embed = item.post.embed;
+        return (
+          AppBskyEmbedVideo.isView(embed) ||
+          (AppBskyEmbedRecordWithMedia.isView(embed) &&
+            AppBskyEmbedVideo.isView(embed.media))
+        );
       }
       return true;
     });

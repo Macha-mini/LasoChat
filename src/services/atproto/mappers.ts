@@ -1,5 +1,6 @@
 import {
   AppBskyEmbedExternal,
+  AppBskyEmbedGallery,
   AppBskyEmbedImages,
   AppBskyEmbedRecord,
   AppBskyEmbedRecordWithMedia,
@@ -52,8 +53,12 @@ function toAuthor(actor?: {
 
 function extractImages(embed: unknown): ChatImageAttachment[] | undefined {
   if (!embed) return undefined;
-  if (AppBskyEmbedImages.isView(embed)) {
-    const view = embed as AppBskyEmbedImages.View;
+  const target = AppBskyEmbedRecordWithMedia.isView(embed)
+    ? (embed as AppBskyEmbedRecordWithMedia.View).media
+    : embed;
+
+  if (AppBskyEmbedImages.isView(target)) {
+    const view = target as AppBskyEmbedImages.View;
     return view.images.map((img) => ({
       thumb: img.thumb,
       fullsize: img.fullsize,
@@ -61,17 +66,20 @@ function extractImages(embed: unknown): ChatImageAttachment[] | undefined {
       aspectRatio: img.aspectRatio,
     }));
   }
-  if (AppBskyEmbedRecordWithMedia.isView(embed)) {
-    const rwm = embed as AppBskyEmbedRecordWithMedia.View;
-    if (AppBskyEmbedImages.isView(rwm.media)) {
-      const mediaView = rwm.media as AppBskyEmbedImages.View;
-      return mediaView.images.map((img) => ({
-        thumb: img.thumb,
-        fullsize: img.fullsize,
-        alt: img.alt,
-        aspectRatio: img.aspectRatio,
-      }));
+  if (AppBskyEmbedGallery.isView(target)) {
+    const gallery = target as AppBskyEmbedGallery.View;
+    const mapped: ChatImageAttachment[] = [];
+    for (const item of gallery.items) {
+      if (AppBskyEmbedGallery.isViewImage(item)) {
+        mapped.push({
+          thumb: item.thumbnail,
+          fullsize: item.fullsize,
+          alt: item.alt,
+          aspectRatio: item.aspectRatio,
+        });
+      }
     }
+    return mapped.length > 0 ? mapped : undefined;
   }
   return undefined;
 }
@@ -190,6 +198,7 @@ export function mapFeedViewPostToChatMessage(
   const repostedBy = repostReason
     ? repostReason.by.displayName || repostReason.by.handle
     : undefined;
+  const repostedByDid = repostReason?.by.did;
 
   return {
     id: repostReason ? `${post.uri}:${post.cid}:rp:${repostReason.indexedAt}` : `${post.uri}:${post.cid}`,
@@ -201,6 +210,7 @@ export function mapFeedViewPostToChatMessage(
     author: toAuthor(post.author),
     isSelf: post.author.did === selfDid,
     repostedBy,
+    repostedByDid,
     text: record?.text ?? '',
     facets: record?.facets,
     createdAt: record?.createdAt ?? post.indexedAt,
